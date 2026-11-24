@@ -1,13 +1,13 @@
 // Koinara service worker. Cache the whole demo for offline use.
-const CACHE = 'koinara-1.12';
+const CACHE = 'koinara-1.13';
 
 const CORE = [
   './',
   './index.html',
   './app.css',
-  './app.js',
-  './seed.js',
-  './icons.js',
+  './scripts/app.js',
+  './scripts/seed.js',
+  './scripts/icons.js',
   './manifest.json',
   './assets/fonts/atkinson-hyperlegible-next.woff2',
   './assets/fonts/OFL.txt',

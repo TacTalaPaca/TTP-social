@@ -4,7 +4,7 @@ This file is the source of truth for work on Koinara. Read it before changing co
 
 ## Product
 
-Koinara is a fast, text-first, local-only social demo by TacTalaPaca. It is a single-page app with four tabs: Feed, Explore, Chat, and Profile. It has no backend, no account system, and no network dependency after the first load.
+Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The product name is Koinara in text. Paths, files and commands stay lowercase. It is a single-page app with four tabs: Feed, Explore, Chat, and Profile. It has no backend, no account system, and no network dependency after the first load.
 
 ## Non-negotiable platform rules
 
@@ -208,7 +208,7 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. It is a si
 - Media database: IndexedDB `koinara-media`, store `media`.
 - Persist the active tab, per-tab scroll, search text, profile tab, layer stack, drafts, and theme.
 - Keep uploaded avatar data URLs for fallback rendering.
-- Seed content lives in `seed.js` as normalized rows with stable IDs and foreign keys. Do not put demo content in rendering code.
+- Seed content lives in `scripts/seed.js` as normalized rows with stable IDs and foreign keys. Do not put demo content in rendering code.
 - If a blob is missing, fall back to initials.
 - Never write state back after the user clears site data while the app is open.
 - Keep `state.version` at 1 unless a real migration is written.
@@ -223,7 +223,7 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. It is a si
 - Do not add a build step to solve a source-format problem.
 - Keep comments for intent and constraints, not for narrating obvious code.
 - Do not leave debug globals, console logs, or test hooks in production code.
-- Validate with `node --check` for scripts and `node --input-type=module --check < app.js` for the app bundle.
+- Validate with `node --check` for scripts and `node --input-type=module --check < scripts/app.js` for the app bundle.
 - Test with the service worker disabled in local development (`?nosw`).
 - Bump the service worker cache name with every version. Use `koinara-<version>`.
 
@@ -253,7 +253,7 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. It is a si
 - The project uses a `1.x` version model.
 - The first number is a major release.
 - The second number increases by one for every iteration commit.
-- `APP_VERSION` in `app.js` is the single source for the current version.
+- `APP_VERSION` in `scripts/app.js` is the single source for the current version.
 - `CHANGELOG.md` gets an entry for every version.
 - Update `APP_VERSION` and the visible version strings with every bump. Do not add a separate version file.
 - Commit messages start with `Koinara <version>:` and then a short summary.
@@ -264,12 +264,13 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. It is a si
 
 - `index.html`: app shell, login, tabs, layers root, scroll indicator.
 - `app.css`: tokens, layout, components, motion, responsive rules.
-- `app.js`: state, rendering, gestures, history, compose, crop, keyboard.
-- `seed.js`: demo users, follows, posts, chats, replies.
-- `icons.js`: bundled Lucide subset.
-- `sw.js`: offline cache.
+- `scripts/app.js`: state, rendering, gestures, history, compose, crop, keyboard.
+- `scripts/seed.js`: demo users, follows, posts, chats, replies.
+- `scripts/icons.js`: bundled Lucide subset.
+- `sw.js`: offline cache. Stays at the root because a service worker outside the root loses scope on static hosting.
 - `manifest.json`: install metadata.
 - `assets/`: bundled font, icons, AVIF photos, and the local AVIF encoder.
 - `assets/avif/`: the bundled AVIF encoder and its license.
 - `assets/icons/`: the normal, maskable, monochrome, and round icon sources, PNG exports, brand mark, and Lucide license.
 - `CHANGELOG.md`: version history.
+- `RELEASE.md`: release checklist.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.13
+
+- Moved the app scripts into `scripts/`.
+- Kept `sw.js` at the root so the service worker keeps the full app scope on static hosting.
+- Added `RELEASE.md` with the release checklist.
+- Bumped the service worker cache to `koinara-1.13`.
+
 ## 1.12
 
 - Added a filled counter triangle to the brand mark, inset from the right edge, and widened the diagonal gaps so every space reads evenly at every size.
