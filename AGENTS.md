@@ -11,7 +11,7 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 - Use plain HTML, CSS, and JavaScript. No framework, bundler, transpiler, or build step.
 - Do not load runtime code, fonts, icons, or styles from a CDN.
 - The app must work from `file://` as well as over HTTP.
-- Load scripts as classic scripts with `defer`. Do not convert the app to ES modules.
+- Load scripts as classic scripts with `defer`. Do not convert the app to ES modules. Keep only the theme and platform class bootstraps inline in the head, so the first paint has the right theme and safe-area class.
 - Keep the app usable offline. The service worker caches the shell and images.
 - Keep the demo local. Any credentials work. Data lives on the device.
 - Do not add a server, database, analytics, tracking, or remote API.
@@ -26,7 +26,10 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 - Avoid permanent `will-change`. Add it only while an element is actually animating, then remove it.
 - Do not add loading spinners, skeletons, or artificial delays.
 - Keep scroll positions stable across refresh and re-render. Use `overflow-anchor: none` and preserve scroll when replacing lists.
-- Use the shared `--ease` curve for page, layer, compose, and carousel motion so transitions flow consistently.
+- Use the shared `--ease` curve for page, layer, compose, and tab pill motion so transitions flow consistently. Carousel paging uses `--ease-pager`, a softer ease-out, so a photo glides instead of snapping. It still shares the same motion language.
+- Move the mobile tab pill with a transform transition only. Measure its position and width on a tab change or resize, never in a scroll or pointer loop.
+- The comment thread height is the only animated layout change. Contain it with `contain: layout paint`, keep one scroll animation per scroller, and never read layout inside an animation loop.
+- Auto-scroll commits the destination `scrollTop` and moves the content track inside a clipped wrapper, so a downward transform cannot grow the scroll range and near-bottom checks stay correct. Fold the final frame in when the track lands. Never step `scrollTop` in a requestAnimationFrame loop, because that runs off the compositor. Cancel the track animation when the user scrolls or the keyboard pins.
 - Every dimming veil fades with the same `--t-veil` timing and `--ease` in both directions. Do not give a veil its own open or close timing, and keep a layer alive until its veil has faded.
 - Keep the DOM small. Do not re-render a whole view during a transition.
 - Respect `prefers-reduced-motion`.
@@ -36,13 +39,13 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 ## Visual language
 
 - Monochrome, calm, and minimal. Use the existing light and dark tokens.
-- Typeface: Atkinson Hyperlegible Next, bundled locally.
+- Typeface: Atkinson Hyperlegible Next, bundled locally. Emoji: Noto Emoji 3D 2.57.0 AVIF images in `emojis`, injected inline by the text parser. There is no emoji font.
 - Icons: the bundled Lucide subset, stroke width 2.25. Do not add a second icon set.
 - The brand mark is the custom filled K with square cuts, an even diagonal split, and a filled counter triangle. Use the same path in `mark.svg`, `round.svg`, and the icon sources; do not draw a different K in any of them. The sidebar uses the text wordmark only.
-- The mobile unread dot sits at the optical center of the chat bubble, not the center of the icon box.
+- The mobile unread dot sits at the optical center of the chat bubble, not the center of the icon box. It uses `currentColor`, so it fades with the chat icon when the tab is not selected.
 - The app icon sources are the normal, maskable, monochrome, and round SVGs in `assets/icons`. Commit the PNG exports so Android, iOS, and PWABuilder can use them. Keep the maskable mark inside the central 80% safe circle with a full-bleed background. Do not use transparency for the normal or Apple icons. Use the round badge where no corner radius is applied, such as the favicon.
 - The sidebar brand is a centered two-line lockup. The wordmark and byline share the same width.
-- Profile pictures are circles. Use a 50% radius on every avatar, avatar button, and the profile photo lightbox stage. Post photos, grids, buttons, panels, and the brand mark keep the shared `--r`.
+- Profile pictures are circles. Use a 50% radius on every avatar, avatar button, and the profile photo lightbox stage. Post photos, grids, buttons, panels, and the brand mark keep the shared `--r`. A carousel is one container that owns any corner radius: its slides and photo frames stay square, so two photos never show a rounded seam while they drag.
 - Keep margins equal and spacing consistent. Use the `--gutter` token.
 - Use one shared corner radius from `--r` on straight elements. Pills are reserved for the tab bar and mobile tabs.
 - Do not add page-title bars. Headers belong to layers only.
@@ -52,13 +55,17 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 - The settings gear belongs in the profile header next to Edit.
 - The desktop layout uses a left sidebar and one middle column. There is no right rail.
 - On wide screens, the empty strips beside the frame carry a faded dot matrix that fades toward the frame. Do not fill them with content.
+- The search field floats without a container or divider. Use the same gutter margin on all four sides, on desktop and mobile. Keep the search icon above the field layer at 12px from the field edge, with the text starting after it. Never reserve icon padding without a visible icon.
+- The comment composer floats the same way, without a header band or divider, so the post shows around the field.
 - The mobile layout uses a floating tab bar and a distinct touch experience.
-- The mobile feed has no top bar. New post lives as a quiet square button in the center of the tab bar.
+- The mobile feed has no top bar. New post lives as a full-cell button in the center of the tab bar, with the same pill shape as the tabs.
+- The tab bar is 94% opaque and has no backdrop filter. One inset selection pill slides between the tabs. Recompute its position and width only on a tab change or resize.
 - The sidebar wordmark is static, not a link. Keep the wordmark and byline centered and equal in width.
 - Desktop sidebar tabs use a subtle border and 9px vertical gaps.
-- Mobile tab selection uses one short shared fade for icon, label, and background. Do not stagger them or animate the icon separately.
+- Mobile tabs show icons only. Do not add text labels. The selection pill moves with a 280ms transform-only transition and has equal 3px margins on every side. Do not animate tab widths or backgrounds, stagger the icons, or animate an icon separately.
 - Profile tab changes animate only the list below the tabs, with a 300ms fade and a 16px lift. Never move or fade the profile header or the tabs.
 - Keep browser and password-manager autofill buttons out of search, comment, and profile fields. Chrome's keyboard autofill accessory is browser UI above the page and cannot be removed by markup or CSS. Keep the page fields marked for opt-out and accept that platform behavior.
+- Send controls are 42px filled `--fg` buttons with a 20px arrow and a hairline inner edge. Remove native button appearance so mobile browsers cannot paint a white native control.
 - Hover effects only on devices that can hover. Use the 120ms shared easing for hover transitions. Touch devices get active feedback on navigation controls. Post action icons (like, reply, save, share) never change color or opacity on press, and icon-only actions never get hover styling on touch.
 - Scope hover rules with `@media (any-hover: hover)` instead of undoing them with a touch reset.
 - The Chromium scrollbar is a thin overlay that takes no layout space. Firefox keeps its native thin scrollbar.
@@ -66,7 +73,7 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 - Never add a single static `theme-color` fallback. It can override the dynamic meta and defeat the theme sync.
 - Keep two `theme-color` metas scoped by `prefers-color-scheme`. For a manual theme, force one with `media="all"` and disable the other with `media="not all"`. The browser chooses the runtime color. Match it to the bottom edge surface, and keep the `color-scheme` meta and root color scheme in sync.
 - A single manifest cannot follow the in-app theme. Accept that the installed system bar may be fixed at install time. Where a surface cannot be dynamic, use the neutral launch color instead of a theme fallback.
-- Android Chrome PWAs cannot make the system navigation bar transparent. Keep the safe-area bottom padding so gesture or transparent bars never overlap content.
+- Android Chrome PWAs cannot make the system navigation bar transparent. Do not add a fixed inset for it. Use the platform safe area when it reports one, and keep the composer flush above the keyboard. A forced inset reads as a fake bar.
 - The Chrome WebAPK badge on an installed icon is platform-controlled. Do not promise to remove it from the manifest; only a packaged TWA can do that.
 - First and last rows in every list get a divider. Dividers stay quiet and consistent.
 
@@ -74,7 +81,7 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 
 - Layers open inside the middle column on desktop.
 - Chat, post, profile, people, settings, collections, compose, crop, and edit are layers.
-- Switching tabs closes layers.
+- Switching tabs closes layers and dismisses the keyboard before the page transition starts. Closing a layer while a field is focused does the same.
 - Back and Forward must work on every page and in every flow.
 - Use navigation snapshots. Each history entry stores tab, layer stack, scroll positions, search text, profile tab, and drafts.
 - Push a history entry for a tab change or a layer open. Replace the current entry for scroll, search, and draft updates.
@@ -91,7 +98,7 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 - Explore is curated, not a full directory. Show trending tags, a few suggested people, a ranked discover feed, and recent photos. Use search for the rest.
 - Search supports #tag, @handle, and plain words. Rank results, show counts, and reveal more results incrementally.
 - Never reuse one seed photo across multiple posts.
-- Followers and Following counts open searchable people lists.
+- Followers and Following counts open searchable people lists. Do not add a note above the search. The search floats and sticks under the layer header with the gutter on every side.
 - The current user follows only a subset of the seeded people.
 - Explore photos are deduplicated. Never show the same photo twice in the photo grid.
 - Multi-photo posts use carousels, not collages.
@@ -115,36 +122,42 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 - Media hearts use black or white based on the image luminance. Do not add a stroke or border.
 - Keep the photo frame aspect ratio shared by every photo in a post.
 - On mobile, post media and photo grids are full-bleed. Text and actions keep the normal gutter.
-- Carousel dots sit below the media, never over the photo.
-- Do not add carousel arrow buttons. Swipe, mouse drag, dots, and keyboard arrows are the controls.
+- Fade the bottom of the comment body and the chat list with a 28px mask so content never ends on a hard cut above the composer.
+- Carousel indicators sit below the media, never over the photo. One capsule travels across the dot row on a transform-only transition with the pager ease and duration. Dots never stretch or crossfade. While dragging, the capsule follows the finger at fractional progress with the transition off, then eases into the settled slot. Never measure dots per frame.
+- Do not add carousel arrow buttons. Swipe, mouse drag, dots, and keyboard arrows are the controls. A press records the point but never stops a running page. Only a clear horizontal drag takes over, from the position already painted, so taps cannot jitter or freeze a half swipe.
 - Mouse drag must capture the pointer and release it on pointerup, pointercancel, or lost capture.
-- Pinch zoom uses a temporary overlay. Hide the source photo, anchor the zoom at the pinch point, keep the image above the app, and spring back when the gesture ends.
+- Pinch zoom uses a temporary overlay. Hide the source photo, anchor the zoom at the pinch point, keep the image above the app, and spring back when the gesture ends. On mobile, slide the tab bar down and the floating search field up while the photo is zoomed, keep both above the overlay, and bring them back when the gesture ends.
 - Page pinch zoom is disabled on mobile so the photo owns the gesture.
 
 ## Photos and the composer
 
 - Compress uploads to AVIF locally before storing them. Keep the bundled AVIF encoder local and use WebP only as a fallback when AVIF encoding is unavailable.
 - Seed photos are AVIF and bundled locally.
-- The composer sections are Text, Photos, Tags, and Preview. Use dividers and the controls themselves, without section titles, step numbers, or helper copy. The preview section has no padding and renders the real post card with a browsable carousel.
+- The New post layer is the real post, not a form. Use the same header, 16px text metrics, full-size media carousel at the selected ratio, tag row, and action row as the feed. The text field starts at one line and grows a line at a time. Do not add a separate preview or a second copy.
+- The composer media is a horizontal carousel. Photos have no overlay buttons. The footer Edit button, next to Discard, opens the Edit photo interface for the current photo. The add control is one extra slide after the photos. The whole slide is the button: a flat surface, a faint dot field that fades behind the mark, a large faded image mark, and the short label Add photos. Tint the whole surface and strengthen the mark on hover and press. Do not add a card, gradient, plus badge, or longer helper copy. It disappears at five photos.
+- The composer footer always shows the character count, a filled secondary Discard button, and the square Edit button next to it. Do not show a photo counter. Discard opens the same bottom sheet pattern as the comment options, with a Discard draft action, a confirm view, and Cancel. Do not open a separate confirm layer.
 - Tags are limited to three.
 - The aspect ratio control belongs to the post flow, not Settings.
 - New posts start at Auto. Settings must not contain a Photos ratio section.
-- Auto uses the photo's natural ratio for a single photo and the majority ratio for multiple photos.
-- Tapping a photo opens the full-screen crop editor.
-- The crop editor supports drag to pan, pinch to zoom, double-tap to toggle zoom, wheel zoom, arrow-key pan, `+` and `-` zoom, `0` to reset, and a ratio chip row. Keep the filmstrip, ratio chips, a thick zoom slider with a full-height bordered cube handle, and a full-width Done button at the bottom. The cube forms the end of the bar, must stay inside the bar bounds, and the fill always ends at the cube center. Do not add a reset button or a remove button to the crop editor.
-- The crop editor previews with normalized pan and zoom. On publish or Save, bake the crop into a new local AVIF and discard the uncropped source. The published photo and saved profile photo must be permanently cropped, with no reversible crop metadata left behind.
+- Auto snaps to the nearest of 4:3, 3:4, 16:9, and 1:1 to the median photo aspect. A single photo uses its own aspect before the snap.
+- The footer Edit button opens the full-screen Edit photo interface for the current photo. The photo keeps pinch zoom, so never wrap the whole image in a button.
+- The Edit photo interface starts from the photo's source frame with a transform-only morph. Hide the source, clone the loaded image into the stage, move the stage from the post frame to its final box over the shared ease, and fade the veil and chrome. On close, refresh the composer at the current photo, hide the new source, move the stage back under the composer footer, and restore the source after the layer leaves. Keep the composer footer above the stage during the close.
+- The Edit photo interface has a trash action to remove the current photo. The filmstrip is draggable to reorder. The dragged thumb slides only, with no scale. Settle it into its slot with the shared ease before re-rendering, and keep the composer order in sync.
+- The Edit photo interface supports drag to pan, pinch to zoom, double-tap to toggle zoom, wheel zoom, arrow-key pan, `+` and `-` zoom, `0` to reset, and a ratio chip row. Keep the filmstrip, ratio chips, a zoom row with square 50px minus and plus buttons, a 50px bar with a full-height bordered cube handle, equal 8px outer margins, and a full-width 50px Done button. The cube forms the end of the bar, must stay inside the bar bounds, and the fill always ends at the cube center. Do not add a reset button or a remove button to the editor itself, beyond the header trash.
+- The Edit photo interface previews with normalized pan and zoom. On publish or Save, bake the crop into a new local AVIF and discard the uncropped source. The published photo and saved profile photo must be permanently cropped, with no reversible crop metadata left behind.
 - Do not return to `object-position` based cropping.
-- Show a filmstrip for multi-photo posts.
+- Show the Edit photo filmstrip for multi-photo posts.
 - Keep drafts across Back and Forward. Discard only when the user asks.
 - Keep the composer footer above the on-screen keyboard.
 - Do not autofocus the composer on touch devices. The keyboard must not open during the entry transition.
-- Do not duplicate the add-photo control in the composer footer. The photo tile is the single entry point.
+- Do not duplicate the add-photo control in the composer footer. The add slide is the single entry point.
 
 ## Comments
 
 - Comments live in `state.replies`, keyed by post id. A comment is text only.
 - Comments can be liked. Base like counts live on the reply; the current user's likes live in `state.likedReplies`.
 - A reply to another comment stores `parentId`. Replies are hidden by default and shown in batches of 10, with an expand or collapse control and a show more control. Indent replies once under the root, with a `Replying to @handle` line. Do not draw rails, tree lines, or connector lines.
+- Open, close, show more, delete, and sending a comment all animate. Grow or shrink the affected thread height over 320ms and fade the replies that appear or leave. Opening reveals the last reply with a 48px gap above the composer after the 280ms delay. Hiding centers the main comment immediately while the replies collapse. Keep 56px of bottom padding in the comment body so the last line clears the bottom fade. Never re-render comments with an instant jump.
 - Only the author can delete a comment. Deleting it reparents its direct children and never removes other people's replies.
 - Press and hold your own comment to open the comment options sheet. The sheet has a Delete action and a confirm step with a stable height. Do not put an inline delete confirmation in the comment row.
 - Tapping a comment body starts a reply. There is no separate reply button. Keep a keyboard path on the body.
@@ -160,9 +173,18 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 
 - Chat rows open a thread layer.
 - Unread conversations show a count pill at the end of the preview row. Show the exact count without a display cap.
-- The message composer sticks to the top of the keyboard.
+- The chat composer is a normal flex row at the bottom of the thread, never a fixed overlay. It sticks to the keyboard through the layout viewport, not through a transform.
 - Enter sends. Escape blurs the field first, then closes the layer on the next press.
-- Do not autoplay heavy animations in the message list.
+- Sending keeps the composer focused. Tapping Send must not blur the textarea or dismiss the keyboard; prevent the button from taking focus and restore focus after the submit.
+- A sent bubble lifts out of the composer. A received bubble fades and lifts in. The typing row waits for the sent lift to finish, and the send handler scrolls once after the message and typing row are both in the list.
+- Do not autoplay heavy animations in the message list. New messages fade and lift in. The composer is a textarea that grows up to five lines, with Enter to send and Shift+Enter for a new line. The composer height is never reserved by padding.
+- The dot texture sits on the whole thread layer, so it shows behind the messages and behind the composer. Fade the bottom 28px of the message list with a mask so the last line does not end on a hard cut. Keep a 36px end spacer in the message track so the last message can scroll clear of the fade.
+- Message times sit inside each bubble after the text, at 58% opacity with tabular numerals. Do not add a swipe-to-reveal timestamp gesture, a separate time column, or a tap that toggles times.
+- Emoji-only messages have no bubble, background, border, or padding. Show the inline 3D emoji images alone and step their size down by grapheme count: one, two, three, four, then five or more. Put the time in a small chip directly under the glyphs on the message side, with no gap. Use the sent fill for an outgoing chip and the surface with a hairline for an incoming chip. Mixed text and emoji stay in the normal bubble.
+- Emoji rendering uses `Intl.Segmenter` and the emoji base pattern to replace graphemes with `img.noto-3d` pointing at `emojis/emoji_u<lowercase hex, no FE0F>.avif`. Use 1.2em width and height and vertical-align -.22em. Keep the original character in `alt`. On image error, revert to the raw character. Skip code, pre, contenteditable, script, style, fallback spans, avatar fallbacks, and the field mirror. Watch the DOM with one MutationObserver so new messages are covered.
+- Writable fields cannot hold inline images, so each one gets a mirror layer behind it. The field keeps focus, caret, selection, and the keyboard with transparent text. The mirror paints the same value with the 3D images, copies the field font, padding, wrapping, and scroll, and sizes each image to the field's own emoji advance so the caret and line breaks match. Keep the mirror out of the observer and repaint on input, composition, resize, scroll, and programmatic value changes.
+- The latest arrow is 40px. It never takes focus from the composer, so it cannot dismiss the keyboard. Hiding it is instant and it stays hidden while its own track animation runs.
+- Photo zoom in a layer must not move the tab bar or search bar. Only the main feed owns that chrome.
 
 ## Profile and Settings
 
@@ -185,18 +207,18 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 - Disable image dragging and the long-press callout.
 - Use `touch-action: manipulation` so double-tap zoom does not fight app gestures.
 - Mobile form controls are at least 16px so browsers do not auto-zoom.
-- Lock the outer document. Do not resize or move the app shell when the keyboard opens.
-- Bottom composer bars are fixed and moved only with an inline `transform`, never by animating `bottom` or `height`. Write the transform to the bar, not to a root custom property: a root variable write forces a document-wide style pass every frame.
-- On Android, transition only the transform: `290ms cubic-bezier(.2, 0, 0, 1)` when the keyboard opens and `200ms cubic-bezier(.3, .3, .2, 1)` when it closes. Other platforms use `200ms` with `--ease`. Drop `will-change` when the motion settles. The close starts at roughly average speed and eases out, so it neither starts lazy nor ends with a hard stop.
-- Chromium uses the VirtualKeyboard geometry with `overlaysContent`, then the env probe, then the `visualViewport` fallback with a 60px threshold. A predicted height starts the motion on focus, and intermediate reports are ignored until that motion ends.
-- Treat a zero-height keyboard rect as closed. A zero env inset also closes the composer even when the field stays focused.
+- Lock the outer document. The viewport meta uses `interactive-widget=resizes-content`. Android Chrome and Android Firefox resize the layout viewport with the keyboard, natively. Do not size `#app` from script there.
+- WebKit ignores `interactive-widget`. Size `#app` to `visualViewport.height` and translate it by `visualViewport.offsetTop` only while the keyboard is open. Nothing else moves.
+- Do not use the VirtualKeyboard API or a prediction loop. Detect the keyboard open state from the layout shrink or the visual viewport loss only, to toggle `kb-open` and pin the chat.
+- Do not reserve a fake bottom inset on Android Chrome. The page sits directly above the keyboard, with no strip between the composer and the keys. On Gecko set the bottom safe area to zero, because the layout viewport already excludes the opaque navigation bar. No JavaScript reads or writes the navigation inset.
+- A zero keyboard height closes the composer even when the field stays focused. Never invent or predict the inset. Reset the page scroll on focus and on field touchstart, not on every visual viewport scroll.
 - On an Android back gesture with the keyboard open, close the keyboard first and keep the layer. The predictive back preview itself is platform-controlled.
-- Scroll the comment being answered above the bar in step with the keyboard. Use native smooth scrolling on open and the compositor track on close, with a slightly longer duration and a small delay, so the thread follows the field instead of locking to it. Use the normal keyboard padding and clamp the reveal to the available space. Do not reserve extra padding or write `scrollTop` every frame. Return to the previous position on close. Do not use nearest `scrollIntoView` against the scroller, because it sits behind the bar.
-- Keep the chat at the bottom when it was near the bottom before the keyboard opened.
-- When the keyboard is open, the reply bar, chat composer, and compose footer sit directly above it.
-- Remove the safe-area bottom padding while typing.
+- Use one 520ms ease-in-out sine auto-scroll for every reveal. Do not use native smooth scrolling or a different curve anywhere. Coalesce repeated reveals so one layout pass cannot start two competing scroll animations. Clamp the reveal to the available space. Return to the previous position on close.
+- Keep the chat at the bottom when it was near the bottom before the keyboard opened. Pin when the thread opens or is sent to the bottom. Only a real user scroll changes the pin; timers and programmatic scrolls never do. Keep it through keyboard open and close, and clear it when the layer closes. If the thread was scrolled up, do not move it.
+- When the keyboard is open, the reply bar, chat composer, and compose footer sit directly above it. The chat composer and the comment reply bar are flex rows in their layers. The compose footer is a fixed overlay whose measured height is reserved with `--composer-height`, set synchronously when its layer mounts.
+- Remove the safe-area bottom padding while the keyboard is open.
 - Scroll the focused field into view inside its own scroll container.
-- Tab swipe uses the original behavior: track the gesture, cancel on vertical movement, and switch tabs on release when the horizontal distance passes the threshold. Do not follow the finger.
+- Tab swipe switches on release when the horizontal distance passes a viewport relative threshold, or when a quick flick lands. Cancel on vertical movement or when a second finger lands. Do not follow the finger.
 - Page changes use a short transform-only transition. The incoming view is opaque.
 - Image carousels move exactly one photo per swipe. Use a transform pager, not native scroll snapping.
 - The carousel must not steal vertical page scrolling.
@@ -246,7 +268,7 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 - After the initial repository setup, the owner controls all publishing.
 - Keep the public repository free of private data, tokens, local test artifacts, and editor files.
 - The public repository is `TTP-social`. The product name remains Koinara for now.
-- Third-party assets must keep their license files in `assets/fonts/OFL.txt` and `assets/icons/LICENSE`.
+- Third-party assets must keep their license files beside them: `assets/fonts/OFL.txt`, `assets/icons/LICENSE`, `assets/avif/LICENSE`, and `emojis/OFL.txt`.
 
 ## Versioning and commits
 
@@ -270,6 +292,7 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 - `sw.js`: offline cache. Stays at the root because a service worker outside the root loses scope on static hosting.
 - `manifest.json`: install metadata.
 - `assets/`: bundled font, icons, AVIF photos, and the local AVIF encoder.
+- `emojis/`: the Noto Emoji 3D AVIF set, one file per emoji sequence, with its OFL license in `emojis/OFL.txt`.
 - `assets/avif/`: the bundled AVIF encoder and its license.
 - `assets/icons/`: the normal, maskable, monochrome, and round icon sources, PNG exports, brand mark, and Lucide license.
 - `CHANGELOG.md`: version history.

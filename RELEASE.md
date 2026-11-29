@@ -19,7 +19,7 @@ decides. The second number increases by one for every release.
 - Scan for em dashes and leftover `console.log` calls.
 - Test at 1600, 1024, 900, 430, 390, 360 and 320 pixels wide.
 - Test install, offline load, Back and Forward, comments, chat, composer and
-  the crop editor.
+  the Edit photo interface.
 
 ## Commit and tag
 

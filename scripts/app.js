@@ -3,7 +3,7 @@
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const KEY = 'koinara.v1';
-const APP_VERSION = '1.13';
+const APP_VERSION = '1.14';
 const hadStateOnBoot = (() => { try { return localStorage.getItem(KEY) !== null; } catch (e) { return false; } })();
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = (p = 'x') => p + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
@@ -44,38 +44,35 @@ function ratioValue(css) {
   return parts[1] && Number.isFinite(parts[1]) ? parts[0] / parts[1] : parts[0];
 }
 
-function ratioCssForAspect(aspect) {
-  const a = clamp(Number(aspect) || 4 / 3, .5, 2.2);
-  if (Math.abs(a - 1) < .004) return '1 / 1';
-  return `${a.toFixed(3)} / 1`;
+const AUTO_RATIO_KEYS = ['4:3', '3:4', '16:9', '1:1'];
+
+function nearestRatio(aspect) {
+  let best = AUTO_RATIO_KEYS[0];
+  let bestScore = Infinity;
+  for (const key of AUTO_RATIO_KEYS) {
+    const score = Math.abs(Math.log(clamp(aspect, .01, 100) / PHOTO_RATIOS[key]));
+    if (score < bestScore) {
+      bestScore = score;
+      best = key;
+    }
+  }
+  return best;
 }
 
+/* Auto snaps to one of the four standard ratios, nearest to the median
+   aspect of the photos, so a mixed set still gets a clean shared frame. */
 function ratioFor(ratio, images) {
   if (ratio && PHOTO_RATIO_CSS[ratio]) return PHOTO_RATIO_CSS[ratio];
-  if (!images || !images.length) return '4 / 3';
-  if (images.length === 1) {
-    const im = images[0];
-    return ratioCssForAspect((im.w || 4) / (im.h || 3));
-  }
-  const counts = {};
-  for (const im of images) {
-    let best = '4:3';
-    let diff = Infinity;
-    for (const [key, value] of Object.entries(PHOTO_RATIOS)) {
-      const d = Math.abs(Math.log((im.w / im.h) / value));
-      if (d < diff) { diff = d; best = key; }
-    }
-    counts[best] = (counts[best] || 0) + 1;
-  }
-  let bestKey = '4:3';
-  let bestCount = -1;
-  for (const [key, count] of Object.entries(counts)) {
-    if (count > bestCount || (count === bestCount && PHOTO_RATIOS[key] < PHOTO_RATIOS[bestKey])) {
-      bestCount = count;
-      bestKey = key;
-    }
-  }
-  return PHOTO_RATIO_CSS[bestKey];
+  if (!images || !images.length) return PHOTO_RATIO_CSS['4:3'];
+  const aspects = images
+    .map((im) => (Number(im.w) || 4) / (Number(im.h) || 3))
+    .filter((a) => Number.isFinite(a) && a > 0)
+    .sort((a, b) => a - b);
+  if (!aspects.length) return PHOTO_RATIO_CSS['4:3'];
+  const mid = aspects.length % 2
+    ? aspects[(aspects.length - 1) / 2]
+    : (aspects[aspects.length / 2 - 1] + aspects[aspects.length / 2]) / 2;
+  return PHOTO_RATIO_CSS[nearestRatio(mid)];
 }
 
 function postRatio(p) { return ratioFor(p.ratio, p.images); }
@@ -228,7 +225,7 @@ function loadUI() {
       const n = Number(v.scrolls && v.scrolls[key]);
       if (Number.isFinite(n) && n > 0) scrolls[key] = Math.min(n, 1000000);
     }
-    const kinds = new Set(['profile', 'people', 'post', 'avatar', 'chat', 'settings', 'shortcuts', 'saved', 'liked', 'comments', 'compose', 'edit', 'crop', 'confirm', 'comment-menu']);
+    const kinds = new Set(['profile', 'people', 'post', 'avatar', 'chat', 'settings', 'shortcuts', 'saved', 'liked', 'comments', 'compose', 'edit', 'crop', 'confirm', 'comment-menu', 'discard-menu']);
     const savedLayers = Array.isArray(v.layers) ? v.layers : [];
     const layers = [];
     for (const d of savedLayers.slice(0, 8)) {
@@ -534,11 +531,12 @@ function mediaHtml(p) {
     return `<div class="carousel-slide" role="group" aria-roledescription="slide" aria-label="Photo ${i + 1} of ${imgs.length}">${frame}</div>`;
   }).join('');
   const dots = imgs.map((_, i) => `<button class="cdot${i === 0 ? ' on' : ''}" type="button" data-act="cdots" data-i="${i}" aria-label="Show photo ${i + 1}"${i === 0 ? ' aria-current="true"' : ''}></button>`).join('');
+  const offset = -((imgs.length - 1) / 2);
   return `<div class="media has-carousel" data-carousel style="--ratio:${ratio}">
     <div class="carousel" role="group" aria-roledescription="carousel" aria-label="Photos">
       <div class="carousel-track" tabindex="0">${slides}</div>
     </div>
-    <div class="carousel-dots">${dots}</div>
+    <div class="carousel-dots" style="--o:${offset}">${dots}</div>
     ${mediaHeart()}
   </div>`;
 }
@@ -589,7 +587,12 @@ function hydrate(root = document) {
 }
 
 function carouselDots(car, index) {
-  [...car.querySelectorAll('.cdot')].forEach((dot, i) => {
+  const dots = [...car.querySelectorAll('.cdot')];
+  const box = car.querySelector('.carousel-dots');
+  // The single capsule offset is a slot count, so it can be fractional while
+  // the finger drags and still needs no layout reads.
+  if (box) box.style.setProperty('--o', String(index - (dots.length - 1) / 2));
+  dots.forEach((dot, i) => {
     const on = i === index;
     dot.classList.toggle('on', on);
     if (on) dot.setAttribute('aria-current', 'true');
@@ -597,7 +600,11 @@ function carouselDots(car, index) {
   });
 }
 
-function carouselGo(car, index, animate = true) {
+function carouselGo(car, index, animate = true, ms = 380) {
+  if (car._settleRaf) {
+    cancelAnimationFrame(car._settleRaf);
+    car._settleRaf = 0;
+  }
   const track = car.querySelector('.carousel-track');
   const slides = car.querySelectorAll('.carousel-slide');
   if (!track || !slides.length) return;
@@ -607,10 +614,16 @@ function carouselGo(car, index, animate = true) {
   car._index = target;
   carouselDots(car, target);
   clearTimeout(car._animTimer);
+  // Any direct page change ends a drag, so no class or pointer state can be
+  // left behind when paging starts from a dot, key, or wheel.
+  track.classList.remove('dragging');
+  const dotBox = car.querySelector('.carousel-dots');
+  if (dotBox) dotBox.classList.remove('dragging');
   if (animate && !reducedMotion()) {
+    if (dotBox) dotBox.style.setProperty('--dot-t', `${ms}ms`);
     track.classList.add('animating');
-    track.style.transition = 'transform 320ms var(--ease)';
-    car._animTimer = setTimeout(() => track.classList.remove('animating'), 350);
+    track.style.transition = `transform ${ms}ms var(--ease-pager)`;
+    car._animTimer = setTimeout(() => track.classList.remove('animating'), ms + 30);
   } else {
     track.style.transition = 'none';
     track.classList.remove('animating');
@@ -625,11 +638,11 @@ function wireCarousels(root = document) {
     const track = car.querySelector('.carousel-track');
     const dots = [...car.querySelectorAll('.cdot')];
     if (!track || !dots.length) return;
+    const dotBox = car.querySelector('.carousel-dots');
     car._index = 0;
     let width = track.clientWidth || car.clientWidth;
     let drag = null;
     let raf = 0;
-    let last = null;
 
     const setX = (px) => {
       track.style.transform = `translate3d(${px}px, 0, 0)`;
@@ -637,15 +650,33 @@ function wireCarousels(root = document) {
     const apply = () => {
       raf = 0;
       if (!drag || drag.axis !== 'x') return;
-      setX(-drag.index * drag.width + drag.baseX + drag.dx);
+      const px = drag.basePx + drag.dx;
+      setX(px);
+      if (dotBox) {
+        const at = Math.max(0, Math.min(dots.length - 1, -px / drag.width));
+        dotBox.style.setProperty('--o', String(at - (dots.length - 1) / 2));
+      }
     };
     const settle = (target, d) => {
       track.classList.remove('dragging');
+      if (dotBox) {
+        dotBox.classList.remove('dragging');
+        void dotBox.offsetWidth;
+      }
       track.classList.add('animating');
       track.style.transition = 'none';
-      if (d) track.style.transform = `translate3d(${-d.index * d.width + d.baseX + d.dx}px, 0, 0)`;
+      track.style.transform = `translate3d(${d.basePx + d.dx}px, 0, 0)`;
       void track.offsetWidth;
-      requestAnimationFrame(() => carouselGo(car, target));
+      // Short snaps settle quickly; a full page keeps the calmer 380ms. The
+      // distance is already cached, so this adds no layout read.
+      const from = d.basePx + d.dx;
+      const span = d.width || width || 1;
+      const ms = Math.round(210 + 170 * Math.min(1, Math.abs(-target * span - from) / span));
+      if (car._settleRaf) cancelAnimationFrame(car._settleRaf);
+      car._settleRaf = requestAnimationFrame(() => {
+        car._settleRaf = 0;
+        carouselGo(car, target, true, ms);
+      });
     };
     const reset = () => {
       if (!drag) return;
@@ -653,27 +684,26 @@ function wireCarousels(root = document) {
       cancelAnimationFrame(raf);
       raf = 0;
       track.classList.remove('dragging');
+      track.classList.remove('animating');
       track.style.transition = 'none';
+      if (dotBox) dotBox.classList.remove('dragging');
       setX(-car._index * (d.width || width));
+      carouselDots(car, car._index || 0);
       drag = null;
       if (d.pointerId != null) {
         try { track.releasePointerCapture(d.pointerId); } catch (err) {}
       }
     };
 
+    // A press only records the point. The track keeps its page animation
+    // until the gesture is clearly horizontal, so a tap never freezes or
+    // nudges a running swipe.
     const start = (x, y) => {
+      if (drag) reset();
       width = track.clientWidth || car.clientWidth;
       if (!width) return;
       cancelAnimationFrame(raf);
       raf = 0;
-      const index = car._index || 0;
-      let currentX = -index * width;
-      const computed = getComputedStyle(track).transform;
-      if (computed && computed !== 'none') {
-        try { currentX = new DOMMatrixReadOnly(computed).m41; } catch (err) {}
-      }
-      track.style.transition = 'none';
-      track.style.transform = `translate3d(${currentX}px, 0, 0)`;
       drag = {
         x, y,
         lastX: x,
@@ -682,8 +712,8 @@ function wireCarousels(root = document) {
         dx: 0,
         axis: null,
         width,
-        index,
-        baseX: currentX + index * width
+        index: car._index || 0,
+        basePx: -((car._index || 0) * width)
       };
     };
 
@@ -693,9 +723,44 @@ function wireCarousels(root = document) {
       const dy = y - drag.y;
       if (!drag.axis) {
         if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-        if (Math.abs(dy) > Math.abs(dx) * 1.15) { drag = null; return; }
+        if (Math.abs(dy) > Math.abs(dx) * 1.15) {
+          const d = drag;
+          drag = null;
+          if (d.pointerId != null) {
+            try { track.releasePointerCapture(d.pointerId); } catch (err) {}
+          }
+          return;
+        }
         drag.axis = 'x';
+        // Take over from wherever a running page animation is, once. The
+        // position is read before any style write in this gesture.
+        if (car._settleRaf) {
+          cancelAnimationFrame(car._settleRaf);
+          car._settleRaf = 0;
+        }
+        let basePx = -drag.index * drag.width;
+        const computed = getComputedStyle(track).transform;
+        if (computed && computed !== 'none') {
+          try { basePx = new DOMMatrixReadOnly(computed).m41; } catch (err) {}
+        }
+        drag.basePx = basePx;
+        track.classList.remove('animating');
+        track.style.transition = 'none';
+        setX(basePx);
         track.classList.add('dragging');
+        if (dotBox) {
+          // Move the capsule to its painted position before the transition
+          // is switched off, so taking over never makes it jump.
+          const at = Math.max(0, Math.min(dots.length - 1, -basePx / drag.width));
+          dotBox.style.setProperty('--o', String(at - (dots.length - 1) / 2));
+          dotBox.classList.add('dragging');
+        }
+        // Capture only once a real drag starts. Capturing on pointerdown makes
+        // the browser retarget the click to the track, which swallowed taps on
+        // controls inside a slide, such as the add-photo placeholder.
+        if (drag.pointerId != null) {
+          try { track.setPointerCapture(drag.pointerId); } catch (err) {}
+        }
       }
       if (drag.axis !== 'x') return;
       // Edge resistance so the first/last photo feels anchored.
@@ -708,7 +773,7 @@ function wireCarousels(root = document) {
       if (!raf) raf = requestAnimationFrame(apply);
     };
 
-    const end = (x) => {
+    const end = () => {
       if (!drag) return;
       const d = drag;
       cancelAnimationFrame(raf);
@@ -728,7 +793,7 @@ function wireCarousels(root = document) {
         target = d.index + dir;
       }
       target = Math.max(0, Math.min(dots.length - 1, target));
-      suppressClickUntil = performance.now() + 280;
+      suppressClickUntil = performance.now() + 160;
       drag = null;
       if (d.pointerId != null) {
         try { track.releasePointerCapture(d.pointerId); } catch (err) {}
@@ -750,8 +815,7 @@ function wireCarousels(root = document) {
 
     track.addEventListener('touchend', (e) => {
       if (!drag) return;
-      const t = e.changedTouches[0];
-      end(t.clientX);
+      end();
     }, { passive: true });
 
     track.addEventListener('touchcancel', reset, { passive: true });
@@ -759,9 +823,7 @@ function wireCarousels(root = document) {
     track.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'mouse' || e.button !== 0) return;
       start(e.clientX, e.clientY);
-      if (!drag) return;
-      drag.pointerId = e.pointerId;
-      try { track.setPointerCapture(e.pointerId); } catch (err) {}
+      if (drag) drag.pointerId = e.pointerId;
     });
 
     track.addEventListener('pointermove', (e) => {
@@ -771,7 +833,7 @@ function wireCarousels(root = document) {
 
     const endMouse = (e) => {
       if (!drag || e.pointerType !== 'mouse' || e.pointerId !== drag.pointerId) return;
-      end(e.clientX);
+      end();
     };
     track.addEventListener('pointerup', endMouse);
     document.addEventListener('pointerup', endMouse);
@@ -980,6 +1042,45 @@ function wirePhotoZooms(root = document) {
     let closing = false;
 
     const isCarousel = () => media.hasAttribute('data-carousel');
+    const chromeClones = [];
+
+    // A zoom in a layer sits above the post content but under the layer
+    // header and the composer footer. Clone those two bars above the overlay.
+    const raiseLayerChrome = () => {
+      const layer = media.closest('.layer');
+      if (!layer) return;
+      const header = layer.querySelector('.layer-h');
+      if (header) {
+        const clone = header.cloneNode(true);
+        clone.classList.add('zoom-chrome');
+        clone.setAttribute('aria-hidden', 'true');
+        clone.inert = true;
+        clone.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+        const r = header.getBoundingClientRect();
+        clone.style.left = r.left + 'px';
+        clone.style.top = r.top + 'px';
+        clone.style.width = r.width + 'px';
+        clone.style.height = r.height + 'px';
+        ($('#app') || document.body).append(clone);
+        chromeClones.push(clone);
+      }
+      const footer = layer.querySelector('.compose-foot');
+      if (footer) {
+        const clone = showComposeFooterClone(footer, 101);
+        if (clone) chromeClones.push(clone);
+      }
+    };
+    const lowerLayerChrome = () => {
+      while (chromeClones.length) chromeClones.pop().remove();
+    };
+
+    // The zoom overlay covers the whole viewport. Raise the navigation and
+    // search bars above it, slide them out of the frame, then bring them back
+    // when the pinch ends.
+    const chrome = media.closest('.layer') ? [] : [$('.tabbar'), $('.searchbar')].filter(Boolean);
+    const navDown = () => { for (const el of chrome) el.classList.add('zoomed', 'away'); };
+    const navUp = () => { for (const el of chrome) el.classList.remove('away'); };
+    const navReset = () => { for (const el of chrome) el.classList.remove('zoomed'); };
 
     const activeLayer = () => {
       if (isCarousel()) {
@@ -1002,22 +1103,27 @@ function wirePhotoZooms(root = document) {
       backdrop.className = 'photo-zoom-backdrop';
       const st = document.createElement('div');
       st.className = 'photo-zoom-stage';
-      st.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;border-radius:${getComputedStyle(frameEl).borderRadius};`;
+      const radiusHost = frameEl.closest('.carousel') || frameEl;
+      st.style.cssText = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;border-radius:${getComputedStyle(radiusHost).borderRadius};`;
       const clone = layer.cloneNode(true);
       clone.style.transform = '';
       st.append(clone);
       node.append(backdrop, st);
-      document.body.append(node);
+      ($('#app') || document.body).append(node);
       requestAnimationFrame(() => node.classList.add('on'));
       overlay = node;
       stage = st;
       frameRect = rect;
       media.classList.add('zooming-source');
+      navDown();
+      raiseLayerChrome();
     };
 
     const finish = (node) => {
       if (node.isConnected) node.remove();
       media.classList.remove('zooming-source');
+      lowerLayerChrome();
+      navReset();
       closing = false;
     };
 
@@ -1032,6 +1138,7 @@ function wirePhotoZooms(root = document) {
         const node = overlay;
         overlay = null;
         stage = null;
+        navUp();
         node.classList.add('closing');
         if (rest || reducedMotion()) finish(node);
         else {
@@ -1503,6 +1610,7 @@ function renderChats() {
   const list = state.chats
     .map((c) => ({ c, last: lastMessage(c) }))
     .sort((a, b) => (b.last ? b.last.ts : 0) - (a.last ? a.last.ts : 0));
+  preloadEmojiImages(list.map(({ last }) => last ? last.text : '').join(' '));
 
   $('#chat-list').innerHTML = list.map(({ c, last }) => {
     const u = user(c.userId);
@@ -1673,6 +1781,8 @@ function renderAll() {
 
 const layersRoot = $('#layers');
 const viewsRoot = $('#views');
+const tabbarEl = $('.tabbar');
+const tabPillEl = tabbarEl ? $('.tab-pill', tabbarEl) : null;
 const scrollIndicator = $('#scroll-indicator');
 const scrollThumb = $('.scroll-thumb', scrollIndicator);
 const webkitScroll = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('selector(::-webkit-scrollbar)');
@@ -1692,23 +1802,22 @@ let tabTransitioning = false;
 
 const isTextInput = (el) => !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
 
-const HAS_VK = typeof navigator !== 'undefined' && 'virtualKeyboard' in navigator;
-let viewportRaf = 0;
-let typingTimer = 0;
+let keyboardReadRaf = 0;
+let keyboardSettleTimer = 0;
 let currentKeyboardHeight = 0;
-let keyboardTargetLift = 0;
-let keyboardExtra = 0;
-let keyboardRemembered = 0;
-let keyboardSettleUntil = 0;
-let keyboardIdleTimer = 0;
-let keyboardPredictUntil = 0;
-let keyboardPadding = 0;
 let keyboardPaddingHold = false;
-let replyRevealTimer = 0;
-let vkHeight = 0;
-let fullHeight = window.innerHeight;
+let chatScroller = null;
+let chatPinned = false;
+let keyboardBase = window.innerHeight;
+let gecko = /Firefox\//.test(navigator.userAgent);
+let chromium = /Chrome\//.test(navigator.userAgent) && !gecko;
+let webkit = !chromium && !gecko;
+let mobileLayout = typeof matchMedia === 'function' && (matchMedia('(any-pointer: coarse)').matches || innerWidth < 900);
 
 const KB_MIN = 60;
+const AUTO_SCROLL_MS = 520;
+const AUTO_SCROLL_DELAY = 280;
+const AUTO_EASE = 'cubic-bezier(.37, 0, .63, 1)';
 
 function activeComposer() {
   const focused = document.activeElement;
@@ -1749,83 +1858,27 @@ function syncComposerHeight() {
   composerHeightTimer = setTimeout(applyComposerHeight, 90);
 }
 
-/* Reveal with native smooth scrolling on open. The return uses a compositor
-   track with the bar curve, a little longer and a small delay. */
-let replyScrollAnim = null;
-let replyScrollAnimating = false;
-let replyScrollSaveTimer = 0;
-
-function endReplyScrollAnim() {
-  replyScrollAnimating = false;
-  clearTimeout(replyScrollSaveTimer);
-  replyScrollSaveTimer = 0;
-  saveUI();
-}
-
-/* Animate the thread on the compositor with the same duration and curve as
-   the bar. The scroll position is committed first, and a transform on the
-   track makes the visual start where it was. */
-function scrollReplyTo(scroller, to, mode = 'open') {
-  const track = scroller.querySelector('.detail-track');
-  const from = scroller.scrollTop;
-  if (Math.abs(to - from) < 0.5) return;
-  if (mode === 'open') {
-    if (replyScrollAnim) {
-      replyScrollAnim.cancel();
-      replyScrollAnim = null;
-      endReplyScrollAnim();
-    }
-    if (track) {
-      track.style.transform = '';
-      track.style.willChange = '';
-    }
-    scroller.scrollTo({ top: to, behavior: reducedMotion() ? 'auto' : 'smooth' });
-    return;
-  }
-  if (!track || reducedMotion() || typeof track.animate !== 'function') {
-    scroller.scrollTop = to;
-    return;
-  }
-  const android = document.documentElement.classList.contains('android');
-  const close = mode === 'close';
-  const banner = mode === 'banner';
-  // The thread trails the bar by a few milliseconds and takes a little
-  // longer, so it follows the field instead of being welded to it.
-  const duration = banner ? 180 : (android ? (close ? 240 : 340) : (close ? 220 : 260));
-  const delay = banner ? 0 : (android ? 20 : 15);
-  const easing = banner
-    ? 'cubic-bezier(.22, .78, .2, 1)'
-    : (android
-      ? (close ? 'cubic-bezier(.3, .3, .2, 1)' : 'cubic-bezier(.2, 0, 0, 1)')
-      : 'cubic-bezier(.22, .78, .2, 1)');
-  if (replyScrollAnim) {
-    replyScrollAnim.cancel();
-    replyScrollAnim = null;
-  }
-  const delta = to - from;
-  track.style.willChange = 'transform';
-  track.style.transform = `translate3d(0, ${delta}px, 0)`;
-  replyScrollAnimating = true;
-  clearTimeout(replyScrollSaveTimer);
-  replyScrollSaveTimer = setTimeout(endReplyScrollAnim, duration + delay + 150);
-  scroller.scrollTop = to;
-  const anim = track.animate(
-    [{ transform: `translate3d(0, ${delta}px, 0)` }, { transform: 'translate3d(0, 0, 0)' }],
-    { duration, delay, easing }
-  );
-  replyScrollAnim = anim;
-  anim.onfinish = () => {
-    if (replyScrollAnim === anim) replyScrollAnim = null;
-    track.style.transform = '';
-    track.style.willChange = '';
-    endReplyScrollAnim();
-  };
+/* One auto-scroll for every reply reveal and return. */
+function scrollReplyTo(scroller, to) {
+  if (Math.abs(to - scroller.scrollTop) < 0.5) return;
+  animateScrollTop(scroller, to);
 }
 
 /* Keep the comment being answered a fixed distance above the bar on every
    keyboard frame. It starts and ends with the transform, so the page rides
    with the textbox instead of scrolling after it. */
-function followReplyTarget(lift) {
+let followReplyTimer = 0;
+
+function scheduleFollowReplyTarget() {
+  clearTimeout(followReplyTimer);
+  followReplyTimer = setTimeout(() => {
+    followReplyTimer = 0;
+    followReplyTarget();
+  }, AUTO_SCROLL_DELAY);
+}
+
+function followReplyTarget() {
+  if (!currentKeyboardHeight) return;
   const composer = activeComposer();
   if (!composer || !composer.classList.contains('replybar')) return;
   const layer = composer.closest('.layer');
@@ -1836,9 +1889,7 @@ function followReplyTarget(lift) {
   if (!scroller) return;
   const node = layer.querySelector(`.reply[data-reply="${entry.replyTo.id}"], .comment-item[data-reply="${entry.replyTo.id}"]`);
   if (!node) return;
-  // Do not scroll into space that the keyboard padding has not reserved yet.
-  if (lift > 0 && keyboardPadding + 24 < lift) return;
-  if (lift > 0 && !entry.replyScrollSession) {
+  if (!entry.replyScrollSession) {
     entry.replyScrollSession = true;
     entry.replyScrollBase = scroller.scrollTop;
     entry.replyScrollUser = false;
@@ -1850,9 +1901,9 @@ function followReplyTarget(lift) {
       scroller.addEventListener('touchmove', mark, { passive: true });
     }
   }
-  const barTop = lift > 0 ? window.innerHeight - lift - entry.replyBarFinal : composer.getBoundingClientRect().top;
+  const barTop = composer.getBoundingClientRect().top;
   const topEdge = scroller.getBoundingClientRect().top + 8;
-  const bottomEdge = barTop - 12;
+  const bottomEdge = barTop - 36;
   const nr = node.getBoundingClientRect();
   const delta = nr.bottom > bottomEdge ? nr.bottom - bottomEdge : (nr.top < topEdge ? nr.top - topEdge : 0);
   const max = scroller.scrollHeight - scroller.clientHeight;
@@ -1880,7 +1931,7 @@ function returnReplyScroll() {
   // The padding is still at the open value while the bar drops. Work out the
   // room that will exist once it is released so the return lands inside it.
   const openMax = scroller.scrollHeight - scroller.clientHeight;
-  const closedMax = Math.max(0, openMax - Math.max(0, keyboardPadding));
+  const closedMax = openMax;
   let to;
   if (entry.replyScrollUser) {
     entry.replyScrollUser = false;
@@ -1892,284 +1943,155 @@ function returnReplyScroll() {
   } else {
     to = Math.min(entry.replyScrollBase, closedMax);
   }
-  scrollReplyTo(scroller, to, 'close');
+  scrollReplyTo(scroller, to);
 }
 
-function settleChatView() {
-  const composer = activeComposer();
-  const layer = composer && composer.closest('.layer.thread');
-  if (!layer) return;
-  const scroller = layer.querySelector('.msgs');
-  if (!scroller) return;
-  if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 160) {
-    scroller.scrollTop = scroller.scrollHeight;
-  }
+/* A thread that was at the bottom before the field was focused stays at the
+   bottom while the keyboard resizes the viewport. */
+function captureChatPinned(field) {
+  const layer = field && field.closest && field.closest('.layer.thread');
+  chatScroller = layer ? layer.querySelector('.msgs') : null;
+  chatPinned = !!chatScroller && chatScroller.scrollHeight - chatScroller.scrollTop - chatScroller.clientHeight < 160;
 }
 
-/* Move the bars with an inline transform. A CSS transition does the
-   interpolation on the compositor, so a busy main thread cannot turn the
-   motion into a slideshow, and a late or coarse IME report cannot jump. */
-let keyboardBars = [];
-
-function cacheKeyboardBars() {
-  keyboardBars = $$('.replybar, .composer, .compose-foot');
-}
-
-function applyKeyboardLift(value) {
-  const lift = value > 0.05 ? Math.round(value * 10) / 10 : 0;
-  const transform = lift ? `translate3d(0, ${-lift}px, 0)` : '';
-  if (!keyboardBars.length) cacheKeyboardBars();
-  for (const el of keyboardBars) el.style.transform = transform;
-}
-
-function scheduleKeyboardSettle() {
-  document.documentElement.classList.add('kb-moving');
-  clearTimeout(keyboardIdleTimer);
-  keyboardIdleTimer = setTimeout(() => {
-    const target = keyboardTargetLift;
-    const padChanged = keyboardPadding !== target;
-    document.documentElement.classList.remove('kb-moving');
-    document.documentElement.style.setProperty('--keyboard-extra', target ? keyboardExtra + 'px' : '0px');
-    if (!(target === 0 && keyboardPaddingHold)) {
-      keyboardPadding = target;
-      if (padChanged) document.documentElement.style.setProperty('--keyboard-px', target + 'px');
-    }
-    if (target) {
-      settleChatView();
-      if (padChanged) followReplyTarget(target);
-    }
-  }, 330);
-}
-
-function keyboardExtraFor(bar) {
-  if (!bar) return 0;
-  // The field must clear the IME toolbar on Android, and the prediction must
-  // not add a gap when the home indicator already provides one.
-  const pad = parseFloat(getComputedStyle(bar).paddingBottom) || 0;
-  const gap = document.documentElement.classList.contains('android') ? 40 : 20;
-  return Math.max(0, Math.round(gap - pad));
-}
-
-function setKeyboardTarget(raw, predicted = false) {
-  // A real inset starts below the 60px viewport-noise threshold used by the
-  // visualViewport fallback, so accept any visible height here.
-  let height = raw > 2 ? Math.round(raw) : 0;
-  if (height > 0 && performance.now() < keyboardSettleUntil && !isTextInput(document.activeElement)) height = 0;
-  // The prediction already started the motion. Mid-animation reports are
-  // intermediate positions, not the final height, so they must not pull the
-  // bar backwards. The last report after the window still corrects it.
-  if (height > 0 && !predicted && performance.now() < keyboardPredictUntil) return;
-  // Ignore one or two pixels of IME noise so a settled bar is not nudged.
-  if (height > 0 && currentKeyboardHeight > 0 && Math.abs(height - currentKeyboardHeight) <= 2) return;
-  if (height > KB_MIN) keyboardRemembered = height;
-  if (height === currentKeyboardHeight && (height === 0 || keyboardTargetLift === height + keyboardExtra)) return;
-  const opening = height > 0 && currentKeyboardHeight === 0;
-  const closing = height === 0 && currentKeyboardHeight > 0;
-  currentKeyboardHeight = height;
-  if (opening) {
-    keyboardExtra = keyboardExtraFor(activeComposer());
-    document.documentElement.style.setProperty('--keyboard-extra', keyboardExtra + 'px');
-    keyboardPredictUntil = predicted ? performance.now() + 330 : 0;
-  }
-  keyboardTargetLift = height > 0 ? height + keyboardExtra : 0;
-  const root = document.documentElement;
-  root.classList.toggle('kb-open', height > 0);
-  if (opening) {
-    keyboardPadding = keyboardTargetLift;
-    root.style.setProperty('--keyboard-px', keyboardPadding + 'px');
-  }
-  if (!height) fullHeight = Math.max(fullHeight, window.innerHeight);
-  if (opening || closing) {
-    syncComposerHeight();
-    cacheKeyboardBars();
-  }
-  applyKeyboardLift(keyboardTargetLift);
-  scheduleKeyboardSettle();
-  if (height > 0) followReplyTarget(keyboardTargetLift);
-  else if (closing) returnReplyScroll();
-}
-
-function envKeyboardHeight() {
-  const probe = $('#kb-probe');
-  return probe ? Math.round(probe.getBoundingClientRect().height) : 0;
-}
-
-function keyboardLift(rect) {
-  if (!rect || !(Number(rect.height) > 0)) return 0;
-  const base = Math.max(fullHeight, window.innerHeight);
-  const top = Number.isFinite(rect.top) ? rect.top : base - (Number(rect.height) || 0);
-  return Math.max(0, Math.round(base - top));
-}
-
-function syncKeyboardFromViewport() {
-  if (performance.now() < keyboardSettleUntil && !isTextInput(document.activeElement)) {
-    setKeyboardTarget(0);
-    return;
-  }
-  // Chromium reports the keyboard geometry as it animates. That is the
-  // closest thing to the native inset, so it wins when present.
-  if (HAS_VK && navigator.virtualKeyboard) {
-    const rect = navigator.virtualKeyboard.boundingRect;
-    if (rect && rect.height > 0) {
-      vkHeight = keyboardLift(rect);
-    } else {
-      vkHeight = 0;
-    }
-    if (vkHeight > 2) {
-      setKeyboardTarget(vkHeight);
-      return;
-    }
-  }
-  const envHeight = envKeyboardHeight();
-  if (envHeight > 2) {
-    setKeyboardTarget(envHeight);
-    return;
-  }
+/* Android resizes the layout viewport with the keyboard. WebKit does not, so
+   its shell is fitted to the visual viewport while the keyboard is open. */
+function readKeyboard() {
+  keyboardReadRaf = 0;
+  const focused = isTextInput(document.activeElement);
   const vv = window.visualViewport;
-  if (!vv) return;
-  // iOS can shrink window.innerHeight with the keyboard. The saved full
-  // height is the stable layout baseline for the keyboard inset.
-  const baseline = Math.max(fullHeight, window.innerHeight);
-  const raw = Math.max(0, baseline - vv.height - (vv.offsetTop || 0));
-  setKeyboardTarget(raw > KB_MIN ? raw : 0);
-}
-
-function syncViewport() {
-  if (viewportRaf) return;
-  viewportRaf = requestAnimationFrame(() => {
-    viewportRaf = 0;
-    const focused = isTextInput(document.activeElement);
-    document.documentElement.classList.toggle('typing', focused);
-    syncKeyboardFromViewport();
-  });
-}
-
-function settleKeyboard() {
-  if (isTextInput(document.activeElement)) return;
-  const stuck = window.innerHeight < fullHeight - 60;
-  if (!stuck && currentKeyboardHeight === 0) return;
-  keyboardSettleUntil = performance.now() + 500;
-  vkHeight = 0;
+  const app = $('#app');
   const root = document.documentElement;
-  root.classList.add('kb-recalc');
-  void root.offsetHeight;
-  root.classList.remove('kb-recalc');
-  window.scrollTo(0, 0);
-  setKeyboardTarget(0);
-  setTimeout(() => {
-    if (!isTextInput(document.activeElement)) setKeyboardTarget(0);
-  }, 150);
+  if (root.classList.contains('typing') !== focused) root.classList.toggle('typing', focused);
+  if (!vv || !mobileLayout) {
+    if (app) { app.style.height = ''; app.style.transform = ''; }
+    applyKeyboard(0);
+    return;
+  }
+  keyboardBase = Math.max(keyboardBase, innerHeight);
+  const layoutShrink = focused ? Math.max(0, keyboardBase - innerHeight) : 0;
+  const visualInset = focused ? Math.max(0, Math.round(innerHeight - vv.height - (vv.offsetTop || 0))) : 0;
+  const inset = Math.max(layoutShrink, visualInset);
+  const open = inset > KB_MIN;
+  // Android and Firefox resize the layout viewport with the keyboard, so the
+  // shell needs nothing. WebKit does not, so size the shell to the visual
+  // viewport while the keyboard is open.
+  if (webkit && open) {
+    const height = Math.round(vv.height);
+    const shift = Math.round(vv.offsetTop || 0);
+    if (app.style.height !== height + 'px') app.style.height = height + 'px';
+    const transform = shift > 0 ? `translate3d(0, ${shift}px, 0)` : '';
+    if (app.style.transform !== transform) app.style.transform = transform;
+  } else if (app && (app.style.height || app.style.transform)) {
+    app.style.height = '';
+    app.style.transform = '';
+  }
+  if (chatPinned && chatScroller && chatScroller.isConnected) pinBottom(chatScroller);
+  applyKeyboard(open ? inset : 0);
+}
+
+function scheduleKeyboardRead() {
+  if (keyboardReadRaf) return;
+  keyboardReadRaf = requestAnimationFrame(readKeyboard);
+}
+
+/* Read once more after the last viewport change, so a keyboard that reports
+   an intermediate height settles on the final one. */
+function scheduleKeyboardSettleRead(delay = 240) {
+  clearTimeout(keyboardSettleTimer);
+  keyboardSettleTimer = setTimeout(() => {
+    keyboardSettleTimer = 0;
+    scheduleKeyboardRead();
+  }, delay);
+}
+
+/* Settle the keyboard before a page or layer transition starts, so its close
+   cannot shift the viewport halfway through the motion. */
+function dismissKeyboard() {
+  const focused = document.activeElement;
+  if (isTextInput(focused)) focused.blur();
+  readKeyboard();
+}
+
+function applyKeyboard(height) {
+  const root = document.documentElement;
+  const open = height > KB_MIN;
+  const wasOpen = currentKeyboardHeight > 0;
+  currentKeyboardHeight = open ? Math.round(height) : 0;
+  if (open !== wasOpen) {
+    root.classList.toggle('kb-open', open);
+    syncComposerHeight();
+    if (open) {
+      if (chatPinned && chatScroller && chatScroller.isConnected) pinBottom(chatScroller);
+      scheduleFollowReplyTarget();
+    } else {
+      if (chatPinned && chatScroller && chatScroller.isConnected) pinBottom(chatScroller);
+      returnReplyScroll();
+    }
+  }
 }
 
 function initViewport() {
-  document.documentElement.classList.toggle('android', /Android/i.test(navigator.userAgent));
-  const vv = window.visualViewport;
+  document.documentElement.classList.toggle('gecko', gecko);
   const isComposer = (el) => !!(el && el.closest && el.closest('.replybar, .composer, .compose-foot, .compose-area'));
+  const resetPageScroll = () => {
+    // The browser may scroll the page up to reveal a focused field. Put it
+    // back, so only the composer moves.
+    if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+    if (document.documentElement.scrollTop) document.documentElement.scrollTop = 0;
+    if (document.body.scrollTop) document.body.scrollTop = 0;
+  };
 
-  if (HAS_VK && navigator.virtualKeyboard) {
-    try { navigator.virtualKeyboard.overlaysContent = true; } catch (e) {}
-    const readKeyboard = (e) => {
-      const rect = (e && e.target && e.target.boundingRect) || navigator.virtualKeyboard.boundingRect;
-      vkHeight = keyboardLift(rect);
-      setKeyboardTarget(vkHeight > 2 ? vkHeight : 0);
-    };
-    navigator.virtualKeyboard.addEventListener('geometrychange', readKeyboard);
-    readKeyboard();
-  }
+  const vv = window.visualViewport;
   if (vv) {
     vv.addEventListener('resize', () => {
-      syncKeyboardFromViewport();
-      syncViewport();
+      scheduleKeyboardRead();
+      scheduleKeyboardSettleRead();
     }, { passive: true });
     vv.addEventListener('scroll', () => {
-      syncKeyboardFromViewport();
-      syncViewport();
-      if (window.scrollY || window.scrollX) window.scrollTo(0, 0);
+      scheduleKeyboardRead();
+      scheduleKeyboardSettleRead();
     }, { passive: true });
   }
-
   addEventListener('resize', () => {
-    if (!currentKeyboardHeight && !isTextInput(document.activeElement) && performance.now() >= keyboardSettleUntil && (!vv || vv.height >= window.innerHeight - 2)) {
-      fullHeight = window.innerHeight;
-    }
-    syncViewport();
+    mobileLayout = matchMedia('(any-pointer: coarse)').matches || innerWidth < 900;
+    placeTabPill(false);
+    scheduleKeyboardRead();
   }, { passive: true });
-  addEventListener('orientationchange', () => setTimeout(() => {
-    keyboardRemembered = 0;
-    if (!currentKeyboardHeight && !isTextInput(document.activeElement)) fullHeight = window.innerHeight;
-    syncViewport();
-  }, 120));
-
-  // The VirtualKeyboard env can drive the composer even when the JS geometry
-  // path is unavailable. Read it through a probe so kb-open and the padding
-  // stay in sync with the actual keyboard inset.
-  const probe = $('#kb-probe');
-  let envKeyboard = 0;
-  if (probe && typeof ResizeObserver !== 'undefined') {
-    const readProbe = () => {
-      const height = Math.round(probe.getBoundingClientRect().height);
-      if (height > 2) {
-        envKeyboard = height;
-        setKeyboardTarget(height);
-      } else if (envKeyboard > 0) {
-        envKeyboard = 0;
-        setKeyboardTarget(0);
-      }
-    };
-    new ResizeObserver(readProbe).observe(probe);
-    readProbe();
-  }
-
-  document.addEventListener('focusin', (e) => {
-    if (isComposer(e.target)) requestAnimationFrame(() => window.scrollTo(0, 0));
-  }, true);
-  document.addEventListener('touchstart', (e) => {
-    if (isComposer(e.target)) requestAnimationFrame(() => window.scrollTo(0, 0));
-  }, { passive: true, capture: true });
+  addEventListener('orientationchange', () => {
+    chatPinned = false;
+    setTimeout(() => {
+      keyboardBase = innerHeight;
+      placeTabPill(false);
+      scheduleKeyboardRead();
+    }, 120);
+  });
 
   const onFocus = (e) => {
     if (!isTextInput(e.target)) return;
-    document.documentElement.classList.add('typing');
     if (isComposer(e.target)) {
-      requestAnimationFrame(() => window.scrollTo(0, 0));
-      // Start the lift on the same frame as the focus so the bar moves with
-      // the IME instead of waiting for the first geometry report.
-      if (currentKeyboardHeight === 0 && keyboardRemembered > KB_MIN && matchMedia('(pointer: coarse)').matches) {
-        setKeyboardTarget(keyboardRemembered, true);
-      }
+      captureChatPinned(e.target);
+      requestAnimationFrame(resetPageScroll);
     }
-    clearTimeout(typingTimer);
-    typingTimer = setTimeout(() => {
-      syncKeyboardFromViewport();
-      syncComposerHeight();
-    }, 260);
+    scheduleKeyboardRead();
+    setTimeout(scheduleKeyboardRead, 320);
+    setTimeout(scheduleKeyboardRead, 700);
   };
   const onBlur = () => {
-    clearTimeout(typingTimer);
-    requestAnimationFrame(() => {
-      if (isTextInput(document.activeElement)) return;
-      document.documentElement.classList.remove('typing');
-      vkHeight = 0;
-      keyboardSettleUntil = performance.now() + 280;
-      setKeyboardTarget(0);
-    });
-    typingTimer = setTimeout(() => {
-      if (isTextInput(document.activeElement)) return;
-      settleKeyboard();
-    }, 200);
-  };
-  document.addEventListener('focusin', onFocus);
-  document.addEventListener('focusout', onBlur);
-  document.addEventListener('focus', onFocus, true);
-  document.addEventListener('blur', onBlur, true);
-  document.addEventListener('pointerup', () => {
     setTimeout(() => {
-      const el = document.activeElement;
-      if (isTextInput(el)) onFocus({ target: el });
-      else onBlur();
-    }, 50);
-  }, true);
-  syncViewport();
+      if (isTextInput(document.activeElement)) return;
+      scheduleKeyboardRead();
+    }, 0);
+  };
+  document.addEventListener('focusin', onFocus, true);
+  document.addEventListener('focus', onFocus, true);
+  document.addEventListener('focusout', onBlur, true);
+  document.addEventListener('blur', onBlur, true);
+  document.addEventListener('touchstart', (e) => {
+    if (isTextInput(e.target)) resetPageScroll();
+  }, { passive: true, capture: true });
+
+  readKeyboard();
   syncComposerHeight();
 }
 
@@ -2272,6 +2194,10 @@ function restoreFocus() {
   focusReturn = null;
   if (el && el.isConnected && typeof el.focus === 'function') {
     el.focus({ preventScroll: true });
+    // Focus restored by a close is programmatic, so it must not paint the
+    // keyboard ring on the control that opened the layer. Tab clears this.
+    $$('.focus-restored').forEach((node) => node.classList.remove('focus-restored'));
+    el.classList.add('focus-restored');
     if (keyboardMode && el.matches && el.matches('.post[data-post]')) el.classList.add('is-focus');
   }
 }
@@ -2364,8 +2290,11 @@ function restoreLayers(list, opts = {}) {
         }
       }
       if (d.draft) {
-        const field = $('input.field', entry.el);
-        if (field) field.value = d.draft;
+        const field = $('input.field, textarea.field', entry.el);
+        if (field) {
+          field.value = d.draft;
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        }
       }
       if (d.scroll) {
         requestAnimationFrame(() => {
@@ -2431,6 +2360,8 @@ function rebuildNav() {
 function syncHistory(target, opts = {}) {
   const want = Array.isArray(target) ? target : [];
   const animate = opts.animate !== false;
+  const focused = document.activeElement;
+  if (isTextInput(focused) && focused.closest('.layers')) dismissKeyboard();
   const current = captureLayers();
   let common = 0;
   while (common < current.length && common < want.length && layerKey(current[common]) === layerKey(want[common])) common += 1;
@@ -2496,8 +2427,9 @@ function mountLayer(html, opts = {}) {
   const entry = { el, cleanup: null, descriptor: opts.descriptor || null, capture: opts.capture || null, scrollEl: null };
   const keyboard = bindKeyboard(el);
   entry.composer = el.querySelector('.replybar, .composer, .compose-foot');
-  if (entry.composer && keyboardTargetLift > 0) {
-    entry.composer.style.transform = `translate3d(0, ${-Math.round(keyboardTargetLift)}px, 0)`;
+  if (entry.composer) {
+    const barHeight = Math.round(entry.composer.getBoundingClientRect().height);
+    if (barHeight > 0) document.documentElement.style.setProperty('--composer-height', barHeight + 'px');
   }
   if (entry.composer && typeof ResizeObserver !== 'undefined') {
     entry.composerObserver = new ResizeObserver(() => syncComposerHeight());
@@ -2515,7 +2447,7 @@ function mountLayer(html, opts = {}) {
   entry.scrollEl = el.querySelector('.layer-body, .msgs');
   if (entry.scrollEl) {
     entry.scrollEl.addEventListener('scroll', () => {
-      if (!restoringLayers && !replyScrollAnimating) saveUI();
+      if (!restoringLayers) saveUI();
     }, { passive: true });
   }
 
@@ -2565,6 +2497,8 @@ function closeVisual(entry, immediate = false) {
 
 function closeAllLayers({ animate = true, restore = true } = {}) {
   if (!layers.length) return false;
+  const focused = document.activeElement;
+  if (isTextInput(focused) && focused.closest('.layers')) dismissKeyboard();
   while (layers.length) closeVisual(layers.pop(), !animate);
   confirmAction = null;
   activeThread = null;
@@ -2699,44 +2633,284 @@ function deleteReply(postId, replyId) {
   const entry = findPostEntry(postId);
   if (entry) {
     if (entry.replyTo && entry.replyTo.id === replyId) entry.clearReplyTo();
-    if (entry.refreshReplies) entry.refreshReplies();
+    const repliesEl = entry.el.querySelector('#detail-replies');
+    const node = repliesEl && repliesEl.querySelector(`.reply[data-reply="${replyId}"]`);
+    const draw = () => { if (entry.refreshReplies) entry.refreshReplies(); };
+    if (node) collapseReplyNode(node.closest('.reply-thread') || node, draw);
+    else draw();
   }
   refreshCollectionLayers('comments');
   toast('Comment deleted');
 }
 
-function refreshPostThreads(postId) {
+/* Grow or shrink one thread on the compositor clock. The markup is replaced
+   at once, then the thread is clamped to its old height and released, so the
+   comments below never jump. */
+function animateThreadHeight(el, from, to) {
+  if (!el || reducedMotion() || Math.abs(to - from) < .5) return;
+  el.style.overflow = 'hidden';
+  el.style.contain = 'layout paint';
+  el.style.height = from + 'px';
+  el.style.transition = 'none';
+  void el.offsetHeight;
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    el.style.height = '';
+    el.style.overflow = '';
+    el.style.contain = '';
+    el.style.transition = '';
+  };
+  el.addEventListener('transitionend', (e) => { if (e.propertyName === 'height') finish(); });
+  requestAnimationFrame(() => {
+    el.style.transition = 'height 320ms cubic-bezier(.3, .3, .2, 1)';
+    el.style.height = Math.max(0, to) + 'px';
+    setTimeout(finish, 380);
+  });
+}
+
+function markFresh(node) {
+  if (!node || reducedMotion()) return;
+  node.classList.add('fresh');
+  node.addEventListener('animationend', () => node.classList.remove('fresh'), { once: true });
+}
+
+function redrawThread(postId, rootId, draw, opts = {}) {
   const entry = findPostEntry(postId);
-  if (entry && entry.refreshReplies) entry.refreshReplies();
+  const repliesEl = entry && entry.el.querySelector('#detail-replies');
+  const scroller = entry && entry.el.querySelector('.layer-body');
+  const find = () => repliesEl && rootId
+    ? (repliesEl.querySelector(`.reply-thread[data-root="${rootId}"]`) || repliesEl.querySelector(`.reply[data-reply="${rootId}"]`))
+    : null;
+  const old = find();
+  const from = old ? old.getBoundingClientRect().height : 0;
+  const keep = scroller ? scroller.scrollTop : 0;
+  if (draw) draw();
+  else if (entry && entry.refreshReplies) entry.refreshReplies();
+  const next = find();
+  if (!next) return;
+  const to = next.getBoundingClientRect().height;
+  if (reducedMotion() || Math.abs(to - from) < .5) {
+    if (scroller) scroller.scrollTop = keep;
+    return;
+  }
+  // Hold the incoming content at the old height before the browser paints,
+  // then put the scroll back where it was, so a shrink cannot clamp early.
+  next.style.overflow = 'hidden';
+  next.style.height = from + 'px';
+  next.style.transition = 'none';
+  if (scroller) scroller.scrollTop = keep;
+  animateThreadHeight(next, from, to);
+  if (scroller && opts.scroll !== false) scrollThreadIntoView(scroller, postId, rootId);
+}
+
+/* Same delay and easing as selecting a comment. Opening reveals the last
+   reply above the composer; hiding centers the main comment. */
+const scrollAnims = new WeakMap();
+
+function trackOffset(track) {
+  if (!track) return 0;
+  const value = getComputedStyle(track).transform;
+  if (!value || value === 'none') return 0;
+  try { return new DOMMatrixReadOnly(value).m42 || 0; } catch (e) { return 0; }
+}
+
+function stopScroll(scroller) {
+  const state = scrollAnims.get(scroller);
+  if (!state) return;
+  scrollAnims.delete(scroller);
+  if (state.anim) state.anim.cancel();
+  if (state.track) {
+    state.track.style.transform = '';
+    state.track.style.willChange = '';
+  }
+}
+
+function pinBottom(scroller) {
+  if (!scroller) return;
+  stopScroll(scroller);
+  scroller.scrollTop = 1e9;
+}
+
+function animateScrollTop(scroller, target) {
+  const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+  target = Math.max(0, Math.min(target, max));
+  if (reducedMotion()) {
+    stopScroll(scroller);
+    scroller.scrollTop = target;
+    return;
+  }
+
+  const state = scrollAnims.get(scroller);
+  let from = scroller.scrollTop;
+  // Pick up from where the track is visually, so a retargeted reveal does
+  // not jump back before it starts.
+  if (state && state.anim) from = state.committed - trackOffset(state.track);
+  if (Math.abs(target - from) < 1) {
+    if (state) {
+      // Settle where the track is, not where the old offset was heading.
+      state.anim.cancel();
+      state.track.style.transform = '';
+      state.track.style.willChange = '';
+      scrollAnims.delete(scroller);
+      scroller.scrollTop = from;
+    }
+    return;
+  }
+  const now = performance.now();
+  // One animation per scroller. A near-identical target restarts nothing.
+  if (state && now - state.start < AUTO_SCROLL_MS && Math.abs(state.target - target) < 16) return;
+
+  const track = scroller.querySelector('.msgs-move, .detail-move');
+  if (!track || typeof track.animate !== 'function') {
+    if (typeof scroller.scrollTo === 'function') scroller.scrollTo({ top: target, behavior: 'smooth' });
+    else scroller.scrollTop = target;
+    return;
+  }
+  if (state) {
+    state.anim.cancel();
+    state.track.style.transform = '';
+    state.track.style.willChange = '';
+    scrollAnims.delete(scroller);
+  }
+
+  // Commit the destination, then start the track where the old offset was.
+  // The track lives inside a clipped wrapper, so a downward transform cannot
+  // grow the scroll range, and near-bottom checks already see the destination.
+  const committed = target;
+  scroller.scrollTop = target;
+  const startY = target - from;
+  const endY = 0;
+  track.style.transform = `translate3d(0, ${startY}px, 0)`;
+  track.style.willChange = 'transform';
+  const anim = track.animate(
+    [{ transform: `translate3d(0, ${startY}px, 0)` }, { transform: `translate3d(0, ${endY}px, 0)` }],
+    { duration: AUTO_SCROLL_MS, easing: AUTO_EASE, fill: 'forwards' }
+  );
+  const control = new AbortController();
+  const cancel = () => {
+    const live = scrollAnims.get(scroller);
+    if (!live || live.anim !== anim) return;
+    scroller.scrollTop = live.committed - trackOffset(track);
+    scrollAnims.delete(scroller);
+    anim.cancel();
+    track.style.transform = '';
+    track.style.willChange = '';
+    control.abort();
+  };
+  scrollAnims.set(scroller, { target, committed, start: now, anim, track });
+  scroller.addEventListener('wheel', cancel, { passive: true, signal: control.signal });
+  scroller.addEventListener('touchstart', cancel, { passive: true, signal: control.signal });
+  scroller.addEventListener('pointerdown', cancel, { passive: true, signal: control.signal });
+  anim.onfinish = () => {
+    const live = scrollAnims.get(scroller);
+    if (!live || live.anim !== anim) return;
+    scrollAnims.delete(scroller);
+    // Fold the last frame into the real scroll offset in one style pass.
+    scroller.scrollTop = target;
+    anim.cancel();
+    track.style.transform = '';
+    track.style.willChange = '';
+    control.abort();
+  };
+}
+
+function scrollThreadIntoView(scroller, postId, rootId) {
+  const delay = currentKeyboardHeight > 0 ? 0 : AUTO_SCROLL_DELAY;
+  setTimeout(() => {
+    if (!scroller.isConnected) return;
+    const entry = findPostEntry(postId);
+    const repliesEl = entry && entry.el.querySelector('#detail-replies');
+    if (!repliesEl) return;
+    const sr = scroller.getBoundingClientRect();
+    const bar = entry.el.querySelector('.replybar');
+    const barTop = bar ? bar.getBoundingClientRect().top : sr.bottom;
+    const gap = 48;
+    let target = scroller.scrollTop;
+    const replies = repliesEl.querySelectorAll(`.reply-thread[data-root="${rootId}"] .reply`);
+    const last = replies[replies.length - 1];
+    if (!last) return;
+    const lr = last.getBoundingClientRect();
+    const overflow = lr.bottom + gap - barTop;
+    if (overflow <= 0) return;
+    target += overflow;
+    animateScrollTop(scroller, target);
+  }, delay);
+}
+
+/* Center the main comment while its replies are collapsing. */
+function centerThreadRoot(postId, rootId) {
+  const entry = findPostEntry(postId);
+  if (!entry) return;
+  const scroller = entry.el.querySelector('.layer-body');
+  const repliesEl = entry.el.querySelector('#detail-replies');
+  const root = repliesEl && repliesEl.querySelector(`.reply[data-reply="${rootId}"]`);
+  if (!scroller || !root) return;
+  const sr = scroller.getBoundingClientRect();
+  const rr = root.getBoundingClientRect();
+  const bar = entry.el.querySelector('.replybar');
+  const barTop = bar ? bar.getBoundingClientRect().top : sr.bottom;
+  const visible = Math.max(1, barTop - sr.top);
+  const target = scroller.scrollTop + (rr.top - sr.top) + rr.height / 2 - visible / 2;
+  animateScrollTop(scroller, target);
+}
+
+function refreshPostThreads(postId, rootId, opts) {
+  redrawThread(postId, rootId, undefined, opts);
 }
 
 function openThread(postId, rootId) {
   threadShown.set(threadKey(postId, rootId), 10);
-  refreshPostThreads(postId);
+  refreshPostThreads(postId, rootId);
+  const entry = findPostEntry(postId);
+  const branch = entry && entry.el.querySelector(`.reply-thread[data-root="${rootId}"] .thread-branch`);
+  if (branch && !reducedMotion()) {
+    branch.classList.add('enter');
+    branch.addEventListener('animationend', () => branch.classList.remove('enter'), { once: true });
+  }
 }
 
 function collapseThread(postId, rootId) {
-  const key = threadKey(postId, rootId);
   const entry = findPostEntry(postId);
   const branch = entry && entry.el.querySelector(`.reply-thread[data-root="${rootId}"] .thread-branch`);
-  if (!branch || branch.classList.contains('closing')) return;
-  if (reducedMotion()) {
-    threadShown.set(key, 0);
-    refreshPostThreads(postId);
-    return;
-  }
-  branch.classList.add('closing');
-  setTimeout(() => {
-    threadShown.set(key, 0);
-    const live = findPostEntry(postId);
-    if (live && live.refreshReplies) live.refreshReplies();
-  }, 170);
+  centerThreadRoot(postId, rootId);
+  const close = () => {
+    threadShown.set(threadKey(postId, rootId), 0);
+    refreshPostThreads(postId, rootId, { scroll: false });
+  };
+  if (!branch || reducedMotion()) { close(); return; }
+  branch.classList.add('leaving');
+  setTimeout(close, 200);
 }
 
 function moreThread(postId, rootId) {
   const key = threadKey(postId, rootId);
-  threadShown.set(key, (threadShown.get(key) || 10) + 10);
-  refreshPostThreads(postId);
+  const before = threadShown.get(key) || 0;
+  threadShown.set(key, before + 10);
+  refreshPostThreads(postId, rootId);
+  const entry = findPostEntry(postId);
+  const nodes = entry ? entry.el.querySelectorAll(`.reply-thread[data-root="${rootId}"] .thread-body > .reply`) : [];
+  for (let i = before; i < nodes.length; i++) markFresh(nodes[i]);
+}
+
+/* Collapse a removed comment before the list redraws, so the space it held
+   closes smoothly instead of snapping. */
+function collapseReplyNode(node, done) {
+  if (!node || reducedMotion()) { done(); return; }
+  const height = node.getBoundingClientRect().height;
+  node.style.height = height + 'px';
+  node.style.overflow = 'hidden';
+  node.style.transition = 'none';
+  void node.offsetHeight;
+  requestAnimationFrame(() => {
+    node.style.transition = 'height 240ms cubic-bezier(.3, .3, .2, 1), padding 240ms cubic-bezier(.3, .3, .2, 1), opacity 160ms var(--ease)';
+    node.style.height = '0px';
+    node.style.paddingTop = '0px';
+    node.style.paddingBottom = '0px';
+    node.style.opacity = '0';
+  });
+  setTimeout(done, 240);
 }
 
 function openCommentMenu(postId, replyId) {
@@ -2772,6 +2946,39 @@ function showCommentMenuView(sheet, view) {
   });
   const target = sheet.querySelector(view === 'confirm' ? '[data-act="comment-menu-confirm"]' : '[data-act="comment-menu-delete"]');
   if (target) target.focus({ preventScroll: true });
+}
+
+function showDiscardMenuView(sheet, view) {
+  if (!sheet) return;
+  sheet.dataset.view = view;
+  $$('.sheet-view', sheet).forEach((box) => {
+    const off = box.dataset.view !== view;
+    box.classList.toggle('is-off', off);
+    box.setAttribute('aria-hidden', String(off));
+  });
+  const target = sheet.querySelector(view === 'confirm' ? '[data-act="discard-menu-confirm"]' : '[data-act="discard-menu-delete"]');
+  if (target) target.focus({ preventScroll: true });
+}
+
+function openDiscardMenu() {
+  const entry = mountLayer(`
+    <div class="sheet-backdrop" data-act="close" aria-hidden="true"></div>
+    <div class="action-sheet comment-sheet discard-sheet" role="dialog" aria-modal="true" aria-label="Discard draft" data-view="actions">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <div class="sheet-stage">
+        <div class="sheet-view" data-view="actions">
+          <button class="sheet-action danger" type="button" data-act="discard-menu-delete">${icon('trash-2')}<span>Discard draft</span></button>
+          <button class="sheet-cancel" type="button" data-act="close">Cancel</button>
+        </div>
+        <div class="sheet-view is-off" data-view="confirm" aria-hidden="true">
+          <button class="sheet-delete" type="button" data-act="discard-menu-confirm">Confirm discard</button>
+          <button class="sheet-back" type="button" data-act="discard-menu-back">Cancel</button>
+        </div>
+      </div>
+    </div>
+  `, { up: true, cls: 'post-menu-layer discard-menu-layer', descriptor: { type: 'discard-menu' } });
+  entry.closeMs = VEIL_MS + 20;
+  return entry;
 }
 
 function focusReplyTarget(postId, replyId) {
@@ -2942,13 +3149,9 @@ function openPeopleList(id, kind) {
   const u = user(id);
   const followers = kind === 'followers';
   const ids = followers ? followersOf(id) : followingOf(id);
-  const note = id === 'me'
-    ? (followers ? 'People who follow you.' : 'People you follow.')
-    : (followers ? `People who follow ${u.name}.` : `People ${u.name} follows.`);
   const entry = mountLayer(`
     ${layerHead(followers ? 'Followers' : 'Following')}
     <div class="layer-body">
-      <p class="people-note">${esc(note)}</p>
       <div class="people-search">
         <span class="search-ic" data-icon="search"></span>
         <input class="field search" name="q" type="search" placeholder="Search people" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-autocomplete="none" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" aria-label="Search people">
@@ -3188,8 +3391,10 @@ function openPost(id) {
     ${layerHead('Post')}
     <div class="layer-body" id="detail-body">
       <div class="detail-track" id="detail-track">
-        ${postCard(p, { detail: true })}
-        <div class="replies" id="detail-replies" data-post="${id}">${repliesHtml(id)}</div>
+        <div class="detail-move">
+          ${postCard(p, { detail: true })}
+          <div class="replies" id="detail-replies" data-post="${id}">${repliesHtml(id)}</div>
+        </div>
       </div>
     </div>
     <form class="replybar" id="reply-form">
@@ -3207,10 +3412,6 @@ function openPost(id) {
       clearTimeout(entry.postSubmitTimer);
       entry.postSubmit = null;
       keyboardPaddingHold = false;
-      if (!currentKeyboardHeight) {
-        keyboardPadding = 0;
-        document.documentElement.style.setProperty('--keyboard-px', '0px');
-      }
     }
   });
 
@@ -3229,6 +3430,7 @@ function openPost(id) {
   entry.replyTo = null;
 
   entry.clearReplyTo = (restore = false) => {
+    clearTimeout(followReplyTimer);
     const scroller = entry.el.querySelector('.layer-body');
     const session = entry.replyScrollSession;
     const base = entry.replyScrollBase;
@@ -3250,7 +3452,7 @@ function openPost(id) {
     }
     if (restore && scroller && session && base != null) {
       const max = scroller.scrollHeight - scroller.clientHeight;
-      scrollReplyTo(scroller, Math.max(0, Math.min(max, base)), 'close');
+      scrollReplyTo(scroller, Math.max(0, Math.min(max, base)));
     } else if (restore && hadChip && scroller && currentKeyboardHeight === 0) {
       // With the keyboard closed, collapsing the banner removes 48px of
       // scroll room. Animate the clamp instead of letting it snap.
@@ -3260,7 +3462,7 @@ function openPost(id) {
       const from = scroller.scrollTop;
       const to = Math.min(from, closedMax);
       if (to < from) {
-        scrollReplyTo(scroller, to, 'banner');
+        scrollReplyTo(scroller, to);
         setTimeout(() => {
           keyboardPaddingHold = false;
           if (!entry.el.isConnected || form.classList.contains('has-target')) return;
@@ -3294,23 +3496,13 @@ function openPost(id) {
     document.documentElement.style.setProperty('--composer-height', entry.replyBarFinal + 'px');
     input.placeholder = `Reply to @${u.handle}`;
     if (focus) input.focus({ preventScroll: true });
-    clearTimeout(replyRevealTimer);
-    replyRevealTimer = setTimeout(() => {
-      if (!keyboardTargetLift) followReplyTarget(0);
-    }, 320);
-    if (currentKeyboardHeight > 0) {
-      requestAnimationFrame(() => {
-        if (entry.replyTo) followReplyTarget(keyboardTargetLift);
-      });
-    }
+    scheduleFollowReplyTarget();
   };
 
   entry.focusReplyInput = () => input.focus({ preventScroll: true });
 
   const releasePostSubmit = (barH) => {
     keyboardPaddingHold = false;
-    keyboardPadding = 0;
-    document.documentElement.style.setProperty('--keyboard-px', '0px');
     if (barH) document.documentElement.style.setProperty('--composer-height', barH + 'px');
   };
 
@@ -3332,19 +3524,19 @@ function openPost(id) {
     const barH = open
       ? (entry.replyTo ? entry.replyBarFinal : Math.round(form.getBoundingClientRect().height))
       : pending.closedBarH;
-    const barTop = open ? window.innerHeight - keyboardTargetLift - barH : window.innerHeight - barH;
+    const barTop = form.getBoundingClientRect().top;
     const topEdge = scroller.getBoundingClientRect().top + 8;
-    const bottomEdge = barTop - 12;
+    const bottomEdge = barTop - 36;
     const nr = node.getBoundingClientRect();
     const delta = nr.bottom > bottomEdge ? nr.bottom - bottomEdge : (nr.top < topEdge ? nr.top - topEdge : 0);
     let max = scroller.scrollHeight - scroller.clientHeight;
-    if (!open) max = Math.max(0, max - Math.max(0, keyboardPadding) - (pending.hadChip ? REPLY_ROW : 0));
+    if (!open) max = Math.max(0, max - (pending.hadChip ? REPLY_ROW : 0));
     const to = Math.max(0, Math.min(max, scroller.scrollTop + delta));
     if (open) {
-      scrollReplyTo(scroller, to, 'open');
+      scrollReplyTo(scroller, to);
       keyboardPaddingHold = false;
     } else {
-      scrollReplyTo(scroller, to, 'close');
+      scrollReplyTo(scroller, to);
       setTimeout(() => releasePostSubmit(pending.closedBarH), 300);
     }
   };
@@ -3381,13 +3573,20 @@ function openPost(id) {
     entry.clearReplyTo();
     input.value = '';
     save();
-    drawReplies();
+    const rootId = reply.parentId ? replyRootId(id, reply.id) : null;
+    if (rootId) {
+      redrawThread(id, rootId, drawReplies);
+      markFresh(repliesEl.querySelector(`.reply[data-reply="${reply.id}"]`));
+    } else {
+      drawReplies();
+      markFresh(repliesEl.querySelector(`.reply[data-reply="${reply.id}"]`));
+    }
     updatePostUI(id);
     refreshCollectionLayers('comments');
     entry.postSubmit = { id: reply.id, hadChip, closedBarH };
     keyboardPaddingHold = true;
     clearTimeout(entry.postSubmitTimer);
-    entry.postSubmitTimer = setTimeout(revealPostReply, 320);
+    entry.postSubmitTimer = setTimeout(revealPostReply, AUTO_SCROLL_DELAY);
   });
 
   return entry;
@@ -3395,24 +3594,359 @@ function openPost(id) {
 
 /* ------------------------------------------------------------------ chat thread */
 
+const TYPING_DOTS = '<span class="typing-dots"><i></i><i></i><i></i></span>';
+
+function dayKey(ts) {
+  const d = new Date(ts);
+  return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+}
+
+function dayLabel(ts) {
+  const now = new Date();
+  const today = dayKey(now.getTime());
+  const day = dayKey(ts);
+  if (day === today) return 'Today';
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (day === dayKey(yesterday.getTime())) return 'Yesterday';
+  return new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short' });
+}
+
+function chatClock(ts) {
+  return new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+/* Emoji-only messages drop the bubble and step down in size by glyph count. */
+const emojiOnlyPattern = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[\u{1F3FB}-\u{1F3FF}\u200D\uFE0F\u20E3]|[0-9#*]\uFE0F?\u20E3)+$/u;
+const emojiBasePattern = /[\p{Extended_Pictographic}\p{Regional_Indicator}]|[0-9#*]\uFE0F?\u20E3/u;
+const graphemeSegmenter = (() => {
+  try {
+    return typeof Intl !== 'undefined' && Intl.Segmenter
+      ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+      : null;
+  } catch (e) {
+    return null;
+  }
+})();
+
+function emojiCount(text) {
+  const core = text.replace(/\s+/g, '');
+  if (!core || !emojiOnlyPattern.test(core) || !emojiBasePattern.test(core)) return 0;
+  if (graphemeSegmenter) return Array.from(graphemeSegmenter.segment(core)).length;
+  return Array.from(core).length;
+}
+
+/* Render emoji as the exact 3D artwork, on demand. The text stays in the
+   alt attribute so selection and copy keep the original characters. */
+const EMOJI_IMG_BASE = new URL('emojis/', document.baseURI);
+const EMOJI_IMG_SKIP = 'input, textarea, code, pre, [contenteditable], script, style, .noto-3d-fallback, .av-fallback, .emoji-mirror';
+
+function emojiSkip(node) {
+  const el = node.nodeType === 1 ? node : node.parentElement;
+  return !el || !!el.closest(EMOJI_IMG_SKIP);
+}
+
+function emojiAssetUrl(segment) {
+  const cps = [...segment].map((ch) => ch.codePointAt(0)).filter((cp) => cp !== 0xFE0F);
+  if (!cps.length) return '';
+  return new URL('emoji_u' + cps.map((cp) => cp.toString(16)).join('_') + '.avif', EMOJI_IMG_BASE).href;
+}
+
+/* One image element for page text and for the field mirror. */
+function emojiImageElement(segment) {
+  const src = emojiAssetUrl(segment);
+  if (!src) return null;
+  const img = document.createElement('img');
+  img.className = 'noto-3d';
+  img.alt = segment;
+  img.loading = 'eager';
+  img.decoding = 'sync';
+  img.fetchPriority = 'high';
+  img.draggable = false;
+  img.src = src;
+  img.addEventListener('error', () => {
+    if (!img.isConnected) return;
+    const raw = document.createElement('span');
+    raw.className = 'noto-3d-fallback';
+    raw.textContent = segment;
+    img.replaceWith(raw);
+  }, { once: true });
+  return img;
+}
+
+function processEmojiText(node) {
+  const text = node.nodeValue;
+  if (!text || !emojiBasePattern.test(text) || emojiSkip(node) || !graphemeSegmenter) return;
+  const fragment = document.createDocumentFragment();
+  let changed = false;
+  for (const part of graphemeSegmenter.segment(text)) {
+    const segment = part.segment;
+    const img = emojiBasePattern.test(segment) ? emojiImageElement(segment) : null;
+    if (!img) {
+      fragment.append(document.createTextNode(segment));
+      continue;
+    }
+    fragment.append(img);
+    changed = true;
+  }
+  if (changed) node.replaceWith(fragment);
+}
+
+function processEmojiNode(node) {
+  if (node.nodeType === 3) {
+    processEmojiText(node);
+    return;
+  }
+  if (node.nodeType !== 1) return;
+  if (node.classList.contains('noto-3d') || node.matches(EMOJI_IMG_SKIP) || node.closest(EMOJI_IMG_SKIP)) return;
+  if (!node.textContent || !emojiBasePattern.test(node.textContent)) return;
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, {
+    acceptNode(textNode) {
+      return emojiSkip(textNode) || !emojiBasePattern.test(textNode.nodeValue || '')
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT;
+    }
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const textNode of nodes) processEmojiText(textNode);
+}
+
+/* A field cannot hold inline images, so each writable field gets a mirror
+   layer behind it. The mirror paints the same text with the 3D images while
+   the field keeps focus, caret, selection, and the keyboard with a transparent
+   fill. Image widths use the field's own emoji advance, so the invisible text
+   and the mirror break lines in exactly the same places. */
+const EMOJI_FIELD_SELECTOR = 'textarea, input[type="text"], input[type="search"]';
+const EMOJI_FIELD_EXCLUDE = '.taginput, .handle-field, #login-id, #login-pass';
+const emojiFieldEntries = new WeakMap();
+const emojiAdvanceCache = new Map();
+let emojiMeasureCtx = null;
+
+function fieldEmojiAdvance(segment, font) {
+  const key = font + '\n' + segment;
+  let width = emojiAdvanceCache.get(key);
+  if (width === undefined) {
+    if (!emojiMeasureCtx) emojiMeasureCtx = document.createElement('canvas').getContext('2d');
+    if (!emojiMeasureCtx) return 0;
+    emojiMeasureCtx.font = font;
+    width = emojiMeasureCtx.measureText(segment).width;
+    emojiAdvanceCache.set(key, width);
+  }
+  return width;
+}
+
+function syncEmojiFieldScroll(entry) {
+  const { field, mirror } = entry;
+  if (mirror.scrollTop !== field.scrollTop) mirror.scrollTop = field.scrollTop;
+  if (mirror.scrollLeft !== field.scrollLeft) mirror.scrollLeft = field.scrollLeft;
+}
+
+function paintEmojiField(entry) {
+  const { field, mirror } = entry;
+  if (!field.isConnected) return;
+  const cs = getComputedStyle(field);
+  const single = field.tagName === 'INPUT';
+  const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  mirror.style.font = font;
+  mirror.style.letterSpacing = cs.letterSpacing;
+  mirror.style.tabSize = cs.tabSize;
+  mirror.style.padding = cs.padding;
+  mirror.style.borderWidth = cs.borderWidth;
+  mirror.style.boxSizing = cs.boxSizing;
+  mirror.style.textAlign = cs.textAlign;
+  mirror.style.whiteSpace = single ? 'pre' : cs.whiteSpace;
+  mirror.style.overflowWrap = cs.overflowWrap;
+  mirror.style.wordBreak = cs.wordBreak;
+  if (single) {
+    const inner = field.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+    // A hidden view has no layout yet. Keep a sane line box until the resize
+    // observer reports the field's real height.
+    mirror.style.lineHeight = inner > 4 ? inner + 'px' : cs.lineHeight;
+  } else {
+    mirror.style.lineHeight = cs.lineHeight;
+  }
+  const fragment = document.createDocumentFragment();
+  for (const part of graphemeSegmenter.segment(field.value)) {
+    const segment = part.segment;
+    const img = emojiBasePattern.test(segment) ? emojiImageElement(segment) : null;
+    if (!img) {
+      fragment.append(document.createTextNode(segment));
+      continue;
+    }
+    const width = fieldEmojiAdvance(segment, font);
+    img.style.width = width > 0 ? width + 'px' : '1.2em';
+    fragment.append(img);
+  }
+  mirror.replaceChildren(fragment);
+  syncEmojiFieldScroll(entry);
+  if (entry.frame) cancelAnimationFrame(entry.frame);
+  entry.frame = requestAnimationFrame(() => {
+    entry.frame = 0;
+    if (field.isConnected) syncEmojiFieldScroll(entry);
+  });
+}
+
+function enhanceEmojiField(field) {
+  if (emojiFieldEntries.has(field) || !field.parentNode) return;
+  const surface = field.classList.contains('field');
+  const wrap = document.createElement('span');
+  wrap.className = 'emoji-field' + (surface ? ' on-surface' : '');
+  field.parentNode.insertBefore(wrap, field);
+  wrap.appendChild(field);
+  const mirror = document.createElement('span');
+  mirror.className = 'emoji-mirror';
+  mirror.setAttribute('aria-hidden', 'true');
+  wrap.insertBefore(mirror, field);
+  const entry = { field, mirror, frame: 0 };
+  emojiFieldEntries.set(field, entry);
+
+  const sync = () => paintEmojiField(entry);
+  const proto = field.tagName === 'INPUT' ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+  const valueDesc = Object.getOwnPropertyDescriptor(proto, 'value');
+  if (valueDesc && valueDesc.get && valueDesc.set) {
+    Object.defineProperty(field, 'value', {
+      configurable: true,
+      get() { return valueDesc.get.call(this); },
+      set(value) { valueDesc.set.call(this, value); sync(); }
+    });
+  }
+  field.addEventListener('input', sync);
+  field.addEventListener('compositionupdate', sync);
+  field.addEventListener('scroll', () => syncEmojiFieldScroll(entry), { passive: true });
+  field.addEventListener('beforeinput', (e) => preloadEmojiImages(e.data || ''));
+  field.addEventListener('paste', (e) => {
+    const text = e.clipboardData && e.clipboardData.getData('text');
+    if (text) preloadEmojiImages(text);
+  });
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(sync).observe(field);
+  paintEmojiField(entry);
+}
+
+function enhanceEmojiFields(root) {
+  if (!root || !graphemeSegmenter || !root.querySelectorAll) return;
+  const fields = [];
+  if (root.nodeType === 1 && root.matches(EMOJI_FIELD_SELECTOR)) fields.push(root);
+  root.querySelectorAll(EMOJI_FIELD_SELECTOR).forEach((el) => fields.push(el));
+  for (const field of fields) {
+    if (emojiFieldEntries.has(field) || field.closest(EMOJI_FIELD_EXCLUDE)) continue;
+    enhanceEmojiField(field);
+  }
+}
+
+function initEmojiImages() {
+  if (!graphemeSegmenter || typeof MutationObserver === 'undefined') return;
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      if (record.type === 'characterData') processEmojiText(record.target);
+      else for (const node of record.addedNodes) {
+        enhanceEmojiFields(node);
+        processEmojiNode(node);
+      }
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  enhanceEmojiFields(document.body);
+  processEmojiNode(document.body);
+}
+
+/* Warm the exact files the next view needs, so the first paint after the
+   chat opens or the message lands already has the image in cache. */
+function preloadEmojiImages(text) {
+  if (!text || !graphemeSegmenter || !emojiBasePattern.test(text)) return;
+  for (const part of graphemeSegmenter.segment(text)) {
+    const segment = part.segment;
+    if (!emojiBasePattern.test(segment)) continue;
+    const src = emojiAssetUrl(segment);
+    if (!src) continue;
+    const img = new Image();
+    img.decoding = 'sync';
+    img.src = src;
+  }
+}
+
 function msgHtml(m) {
   const mine = m.from === 'me';
-  return `<div class="msg-wrap${mine ? ' me' : ''}">
-    <div class="msg${mine ? ' me' : ''}">${esc(m.text)}</div>
-    <time datetime="${new Date(m.ts).toISOString()}" data-ts="${m.ts}">${rel(m.ts)}</time>
+  const emoji = emojiCount(m.text);
+  const time = `<time class="msg-time${emoji ? ' emoji-time' : ''}" datetime="${new Date(m.ts).toISOString()}" data-chat-time="${m.ts}">${esc(chatClock(m.ts))}</time>`;
+  if (emoji) {
+    const size = Math.min(emoji, 5);
+    return `<div class="msg-row emoji-row${mine ? ' me' : ''}" data-mid="${esc(m.id)}" data-from="${esc(m.from)}" data-day="${dayKey(m.ts)}">
+    <div class="msg emoji emoji-${size}" tabindex="0">${esc(m.text)}</div>
+    ${time}
+  </div>`;
+  }
+  return `<div class="msg-row${mine ? ' me' : ''}" data-mid="${esc(m.id)}" data-from="${esc(m.from)}" data-day="${dayKey(m.ts)}">
+    <div class="msg${mine ? ' me' : ''}" tabindex="0">${esc(m.text)}${time}</div>
   </div>`;
 }
 
-function scrollBottom(el) {
-  el.scrollTop = el.scrollHeight;
+function messagesHtml(list) {
+  let day = null;
+  return list.map((m) => {
+    const next = dayKey(m.ts);
+    const sep = next !== day ? `<div class="msg-day">${esc(dayLabel(m.ts))}</div>` : '';
+    day = next;
+    return sep + msgHtml(m);
+  }).join('');
+}
+
+function decorateMessages(container) {
+  const rows = [...container.querySelectorAll('.msg-row[data-mid]')];
+  rows.forEach((row, i) => {
+    const prev = rows[i - 1];
+    const next = rows[i + 1];
+    const samePrev = !!prev && prev.dataset.from === row.dataset.from && prev.dataset.day === row.dataset.day;
+    const sameNext = !!next && next.dataset.from === row.dataset.from && next.dataset.day === row.dataset.day;
+    row.classList.toggle('first', !samePrev);
+    row.classList.toggle('last', !sameNext);
+  });
+}
+
+function chatNear(el) {
+  return el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+}
+
+/* Pin a thread to the newest message now and after the first layout passes. */
+function pinChatToBottom(el) {
+  if (!el) return;
+  const pin = () => { if (el.isConnected) pinBottom(el); };
+  pin();
+  requestAnimationFrame(pin);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(pin);
+}
+
+function scrollBottom(el, smooth = false) {
+  if (smooth) animateScrollTop(el, el.scrollHeight);
+  else pinBottom(el);
 }
 
 function attachMsg(container, msg) {
+  const list = container.querySelector('.msgs-move') || container;
+  const end = list.querySelector('.msgs-end');
+  const typing = list.querySelector('.typing-row');
+  const before = typing || end;
+  let prev = null;
+  for (let el = before ? before.previousElementSibling : list.lastElementChild; el; el = el.previousElementSibling) {
+    if (el.classList && el.classList.contains('msg-row') && el.dataset.mid) { prev = el; break; }
+  }
+  const day = String(dayKey(msg.ts));
+  if (!prev || prev.dataset.day !== day) {
+    const sep = document.createElement('div');
+    sep.className = 'msg-day';
+    sep.textContent = dayLabel(msg.ts);
+    list.insertBefore(sep, before || null);
+  }
   const tmp = document.createElement('div');
   tmp.innerHTML = msgHtml(msg);
   const node = tmp.firstElementChild;
-  const typing = container.querySelector('.typing');
-  container.insertBefore(node, typing || null);
+  if (!reducedMotion()) {
+    const anim = msg.from === 'me' ? 'send-in' : 'enter';
+    node.classList.add(anim);
+    node.addEventListener('animationend', () => node.classList.remove(anim), { once: true });
+  }
+  list.insertBefore(node, before || null);
+  decorateMessages(container);
   return node;
 }
 
@@ -3421,6 +3955,7 @@ function openChat(chatId) {
   if (!chat) return;
   const u = user(chat.userId);
   const msgs = messagesOf(chat.id);
+  preloadEmojiImages(msgs.map((m) => m.text).join(' '));
 
   chat.lastRead = Date.now();
   save();
@@ -3432,39 +3967,136 @@ function openChat(chatId) {
       <button class="icon-btn" type="button" data-act="close" aria-label="Back">${icon('arrow-left')}</button>
       <div class="layer-threadname">${av(u, 28)}<span class="name">${esc(u.name)}</span></div>
     </header>
-    <div class="msgs" id="thread-msgs">${msgs.map(msgHtml).join('')}</div>
+    <div class="thread-main">
+      <div class="msgs" id="thread-msgs"><div class="msgs-track"><div class="msgs-move">${messagesHtml(msgs)}<div class="msgs-end" aria-hidden="true"></div></div></div></div>
+      <button class="chat-jump" type="button" data-chat-jump aria-label="Jump to latest">${icon('arrow-down')}</button>
+    </div>
     <form class="composer" id="thread-form">
-      <input class="field" name="message" type="text" maxlength="500" placeholder="Message" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" aria-autocomplete="none" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" aria-label="Message ${esc(u.name)}">
+      <textarea class="field composer-input" name="message" rows="1" maxlength="500" placeholder="Message" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" aria-autocomplete="none" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" aria-label="Message ${esc(u.name)}"></textarea>
       <button class="send" type="submit" aria-label="Send">${icon('arrow-up')}</button>
     </form>
   `, {
     cls: 'thread',
     descriptor: { type: 'chat', id: chat.id },
     onClose() {
+      if (entry.chatObserver) {
+        entry.chatObserver.disconnect();
+        entry.chatObserver = null;
+      }
+      clearTimeout(sendTimer);
+      clearTimeout(jumpTimer);
+      chatPinned = false;
+      chatScroller = null;
       if (activeThread && activeThread.el === entry.el) activeThread = null;
     }
   });
 
   const form = $('#thread-form', entry.el);
-  const input = form.querySelector('input');
+  const input = form.querySelector('textarea');
+  const sendBtn = form.querySelector('.send');
+  // Tapping Send must not take focus away from the field or dismiss the
+  // keyboard. The submit handler also restores focus after it clears.
+  sendBtn.addEventListener('mousedown', (e) => e.preventDefault());
   entry.capture = () => input.value.trim() ? { draft: input.value.slice(0, 500) } : {};
   const msgsEl = $('#thread-msgs', entry.el);
-  activeThread = { chatId: chat.id, el: entry.el, msgs: msgsEl };
+  const jump = $('.chat-jump', entry.el);
+  activeThread = { chatId: chat.id, el: entry.el, msgs: msgsEl, jump };
+  decorateMessages(msgsEl);
 
-  requestAnimationFrame(() => scrollBottom(msgsEl));
+  let openPin = true;
+  chatPinned = true;
+  pinChatToBottom(msgsEl);
+  jump.classList.remove('on');
+  setTimeout(() => { openPin = false; }, 500);
+  if (typeof ResizeObserver !== 'undefined') {
+    entry.chatObserver = new ResizeObserver(() => {
+      if ((chatPinned || openPin) && msgsEl.isConnected) pinBottom(msgsEl);
+    });
+    entry.chatObserver.observe(msgsEl);
+  }
+
+  let userScrolling = false;
+  let userScrollTimer = 0;
+  let sendQuiet = 0;
+  let sendTimer = 0;
+  let jumpTimer = 0;
+  let jumpKeepFocus = false;
+  const noteUserScroll = () => {
+    userScrolling = true;
+    clearTimeout(userScrollTimer);
+    userScrollTimer = setTimeout(() => { userScrolling = false; }, 220);
+  };
+  const updateJump = () => {
+    const near = chatNear(msgsEl);
+    if (userScrolling) chatPinned = near;
+    // A send owns the scroll for a moment. The track and the quiet window
+    // keep the arrow from flashing over the new bubble.
+    if (scrollAnims.has(msgsEl) || performance.now() < sendQuiet) return;
+    jump.classList.toggle('on', !near && !!msgsEl.querySelector('.msg-row[data-mid]'));
+  };
+  msgsEl.addEventListener('scroll', updateJump, { passive: true });
+  msgsEl.addEventListener('pointerdown', noteUserScroll, { passive: true });
+  msgsEl.addEventListener('touchstart', noteUserScroll, { passive: true });
+  msgsEl.addEventListener('wheel', noteUserScroll, { passive: true });
+  // Jumping must not dismiss the keyboard, so the button does not take focus
+  // and the field is focused again if the platform blurs it anyway.
+  jump.addEventListener('pointerdown', () => {
+    jumpKeepFocus = document.activeElement === input;
+  });
+  jump.addEventListener('mousedown', (e) => e.preventDefault());
+  jump.addEventListener('click', () => {
+    chatPinned = true;
+    jump.classList.remove('on');
+    scrollBottom(msgsEl, true);
+    if (jumpKeepFocus) {
+      jumpKeepFocus = false;
+      input.focus({ preventScroll: true });
+    }
+    clearTimeout(jumpTimer);
+    jumpTimer = setTimeout(() => {
+      jump.classList.toggle('on', !chatNear(msgsEl) && !!msgsEl.querySelector('.msg-row[data-mid]'));
+    }, AUTO_SCROLL_MS + 40);
+  });
+
+  const growInput = () => {
+    input.style.height = 'auto';
+    const height = Math.min(input.scrollHeight, 132);
+    input.style.height = height + 'px';
+    input.style.overflowY = input.scrollHeight > 132 ? 'auto' : 'hidden';
+    if (chatPinned) pinBottom(msgsEl);
+  };
+  input.addEventListener('input', growInput);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  });
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const text = input.value.trim();
     if (!text) return;
+    preloadEmojiImages(text);
     input.value = '';
+    input.style.height = '42px';
+    input.style.overflowY = 'hidden';
+    input.focus({ preventScroll: true });
     const msg = { id: uid('m'), from: 'me', ts: Date.now(), text };
     if (!state.messages[chat.id]) state.messages[chat.id] = [];
     state.messages[chat.id].push(msg);
     chat.lastRead = Date.now();
     save();
+    chatPinned = true;
+    clearTimeout(jumpTimer);
+    sendQuiet = performance.now() + AUTO_SCROLL_MS + 80;
     attachMsg(msgsEl, msg);
-    requestAnimationFrame(() => scrollBottom(msgsEl));
+    jump.classList.remove('on');
+    requestAnimationFrame(() => scrollBottom(msgsEl, true));
+    clearTimeout(sendTimer);
+    sendTimer = setTimeout(() => {
+      if (msgsEl.isConnected) updateJump();
+    }, AUTO_SCROLL_MS + 100);
     renderChats();
     scheduleReply(chat);
   });
@@ -3476,32 +4108,52 @@ function scheduleReply(chat) {
   const msgsEl = activeThread && activeThread.chatId === chat.id ? activeThread.msgs : null;
   let typing = null;
   if (msgsEl) {
+    const list = msgsEl.querySelector('.msgs-move') || msgsEl;
+    const stale = list.querySelector('.typing-row');
+    if (stale) stale.remove();
     typing = document.createElement('div');
-    typing.className = 'typing';
+    typing.className = 'msg-row typing-row';
     typing.setAttribute('role', 'status');
     typing.setAttribute('aria-label', 'Typing');
-    typing.innerHTML = '<i></i><i></i><i></i>';
-    msgsEl.append(typing);
-    scrollBottom(msgsEl);
+    typing.innerHTML = `<div class="msg typing">${TYPING_DOTS}</div>`;
+    if (!reducedMotion()) {
+      typing.classList.add('enter');
+      // Let the sent bubble finish its lift before the typing row appears, so
+      // the two cannot overlap while the list scrolls.
+      typing.style.animationDelay = '280ms';
+      typing.addEventListener('animationend', () => typing.classList.remove('enter'), { once: true });
+    }
+    // The send handler scrolls once after the message and typing row are both
+    // in the list, so the reveal is not retargeted in the same frame.
+    list.insertBefore(typing, list.querySelector('.msgs-end') || null);
   }
 
   setTimeout(() => {
-    if (typing) typing.remove();
     const replies = chat.replies && chat.replies.length ? chat.replies : ['Got it.'];
     const text = replies[chat.r % replies.length];
     chat.r = (chat.r + 1) % replies.length;
     const reply = { id: uid('m'), from: 'them', ts: Date.now(), text };
     if (!state.messages[chat.id]) state.messages[chat.id] = [];
     state.messages[chat.id].push(reply);
-
-    if (activeThread && activeThread.chatId === chat.id) {
-      chat.lastRead = Date.now();
-      if (activeThread.msgs.isConnected) attachMsg(activeThread.msgs, reply);
-      scrollBottom(activeThread.msgs);
-    }
     save();
     renderChats();
     updateTabUnread();
+
+    const show = () => {
+      if (!activeThread || activeThread.chatId !== chat.id) return;
+      chat.lastRead = Date.now();
+      const el = activeThread.msgs;
+      if (!el.isConnected) return;
+      preloadEmojiImages(reply.text);
+      const follow = chatPinned || chatNear(el);
+      attachMsg(el, reply);
+      if (follow) scrollBottom(el, true);
+      else if (activeThread.jump) activeThread.jump.classList.add('on');
+    };
+    if (typing && typing.isConnected) {
+      typing.classList.add('out');
+      setTimeout(() => { typing.remove(); show(); }, 140);
+    } else show();
   }, 900 + Math.random() * 500);
 }
 
@@ -3904,6 +4556,11 @@ function openCompose(restore) {
   let ratio = editing ? (editing.ratio || 'auto') : draft.ratio;
   const originalMedia = new Set((editing ? editing.images || [] : []).map((a) => a.m).filter(Boolean));
   const title = editing ? 'Edit post' : 'New post';
+  const me = user('me');
+  const draftLiked = editing ? state.liked.includes(editing.id) : false;
+  const draftSaved = editing ? state.bookmarked.includes(editing.id) : false;
+  const draftLikes = (editing ? editing.likes || 0 : 0) + (draftLiked ? 1 : 0);
+  const draftReplies = editing ? repliesOf(editing.id).length : 0;
   let busy = 0;
   let publishing = false;
   let closed = false;
@@ -3917,36 +4574,33 @@ function openCompose(restore) {
       <h2>${title}</h2>
     </header>
     <div class="layer-body compose-body">
-      <div class="compose-edit">
-        <section class="compose-section">
-          <textarea class="compose-area" id="compose-text" maxlength="500" placeholder="What's on your mind?" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="true" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" aria-label="Post text"></textarea>
-        </section>
-
-        <section class="compose-section">
-          <div class="compose-tools">
-            <button class="ratio-chip" id="compose-ratio-btn" type="button" title="Change aspect ratio">Auto</button>
-            <span class="compose-note" id="photo-count">0/5</span>
+      <article class="post">
+        <header class="post-h compose-head">
+          ${av(me, 36)}
+          <div class="post-meta">
+            <span class="pname">${esc(me.name)}</span>
+            <div class="phandle">@${esc(me.handle)} · <span>${editing ? rel(editing.ts) : 'now'}</span></div>
           </div>
-          <div class="photo-grid" id="compose-photos"></div>
-          <input id="compose-file" type="file" accept="image/*" multiple hidden>
-        </section>
-
-        <section class="compose-section">
-          <div class="tagedit">
-            <div class="tagchips" id="compose-tags"></div>
-            <input class="taginput" id="compose-tag" name="tag" type="text" maxlength="24" placeholder="Add up to 3 tags" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-autocomplete="none" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" aria-label="Add a tag">
-          </div>
-        </section>
-      </div>
-
-      <aside class="compose-side">
-        <section class="compose-section preview-section">
-          <div class="post-preview" id="compose-preview" aria-label="Post preview"></div>
-        </section>
-      </aside>
+        </header>
+        <textarea class="compose-area" id="compose-text" rows="1" maxlength="500" placeholder="What's on your mind?" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="true" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" aria-label="Post text"></textarea>
+        <div id="compose-photos"></div>
+        <input id="compose-file" type="file" accept="image/*" multiple hidden>
+        <div class="post-tags compose-tag">
+          <div class="tagchips" id="compose-tags"></div>
+          <input class="taginput" id="compose-tag" name="tag" type="text" maxlength="24" placeholder="Tag" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-autocomplete="none" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" aria-label="Add a tag">
+        </div>
+        <footer class="acts compose-static" aria-hidden="true" inert>
+          <span class="act${draftLiked ? ' on' : ''}">${icon('heart')}<span>${draftLikes}</span></span>
+          <span class="act">${icon('message-circle')}${draftReplies ? `<span>${draftReplies}</span>` : ''}</span>
+          <span class="act saved${draftSaved ? ' on' : ''}">${icon('bookmark')}</span>
+          <span class="act">${icon('share')}</span>
+          <span class="act">${icon('more-horizontal')}</span>
+        </footer>
+      </article>
     </div>
     <footer class="compose-foot">
-      <button class="btn ghost compose-discard" id="compose-discard" type="button">${editing ? 'Cancel' : 'Discard'}</button>
+      <button class="btn compose-discard" id="compose-discard" type="button">${editing ? 'Cancel' : 'Discard'}</button>
+      <button class="btn compose-edit" id="compose-edit-photo" type="button" aria-label="Edit photo" title="Edit photo" disabled>${icon('pen')}</button>
       <span class="spacer"></span>
       <span class="count" id="compose-count">0/500</span>
       <button class="btn compose-submit" id="publish" type="button" disabled>${editing ? 'Save' : 'Post'}</button>
@@ -3980,12 +4634,10 @@ function openCompose(restore) {
   const publish = $('#publish', el);
   const count = $('#compose-count', el);
   const photosEl = $('#compose-photos', el);
-  const photoCount = $('#photo-count', el);
-  const ratioBtn = $('#compose-ratio-btn', el);
+  const editPhotoBtn = $('#compose-edit-photo', el);
   const file = $('#compose-file', el);
   const tagBox = $('#compose-tags', el);
   const tagInput = $('#compose-tag', el);
-  const preview = $('#compose-preview', el);
   const discard = $('#compose-discard', el);
 
   const cleanTag = (raw) => String(raw || '').trim().replace(/^#+/, '').toLowerCase()
@@ -4022,72 +4674,78 @@ function openCompose(restore) {
     draftTimer = setTimeout(saveDraftNow, 180);
   }
 
-  function previewPost() {
-    return {
-      id: editing ? editing.id : 'preview',
-      userId: 'me',
-      ts: editing ? editing.ts : Date.now(),
-      likes: editing ? editing.likes : 0,
-      text: area.value.trim(),
-      tags: tags.slice(),
-      images: imageRows(),
-      ratio
-    };
+  function hasContent() {
+    return !!area.value.trim() || attachments.length > 0 || tags.length > 0;
   }
 
-  function syncPreview() {
-    const p = previewPost();
-    const has = p.text || p.images.length || p.tags.length;
-    if (!has) {
-      preview.innerHTML = '<p class="preview-empty">Your post will appear here.</p>';
-      return;
-    }
-    preview.innerHTML = postCard(p);
-    const card = preview.querySelector('.post');
-    if (card) card.tabIndex = -1;
-    hydrate(preview);
+  function syncCount() {
+    count.textContent = busy ? 'Compressing...' : area.value.length + '/500';
   }
 
   function sync() {
-    photoCount.textContent = attachments.length + '/5';
-    ratioBtn.textContent = ratioLabel(ratio);
-    ratioBtn.disabled = !attachments.length;
-    count.textContent = busy ? 'Compressing...' : area.value.length + '/500';
+    syncCount();
+    if (editPhotoBtn) editPhotoBtn.disabled = !attachments.length;
     publish.disabled = busy > 0 || (!area.value.trim() && attachments.length === 0);
-    discard.disabled = editing ? false : (!area.value.trim() && !attachments.length && !tags.length);
-    syncPreview();
+    discard.disabled = editing ? false : !hasContent();
     scheduleScrollbar();
     saveDraft();
   }
 
   function grow() {
     area.style.height = 'auto';
-    area.style.height = Math.max(120, area.scrollHeight) + 'px';
-  }
-
-  function thumbHtml(a, i) {
-    return `<div class="photo-tile" data-tile="${i}">
-      <button class="photo-thumb" type="button" data-edit="${i}" aria-label="Edit photo ${i + 1}">
-        ${editorImg(a, '1 / 1')}
-      </button>
-      <span class="photo-index">${i + 1}</span>
-      <button class="photo-remove" type="button" data-rm="${i}" aria-label="Remove photo ${i + 1}">${icon('x')}</button>
-    </div>`;
+    // One line at rest, then a line at a time as the text wraps.
+    area.style.height = Math.max(24, area.scrollHeight) + 'px';
   }
 
   function renderPhotos() {
-    const add = attachments.length < 5
-      ? `<button class="photo-tile photo-add-tile" id="photo-add" type="button" aria-label="Add photos">${icon('plus')}<span>Add</span></button>`
-      : '';
-    photosEl.innerHTML = attachments.map(thumbHtml).join('') + add;
+    const frame = ratioFor(ratio, attachments);
+    const count = attachments.length;
+    const art = `<span class="photo-add-art" aria-hidden="true">${icon('image')}</span>
+        <span class="photo-add-label" aria-hidden="true">Add photos</span>`;
+    if (!count) {
+      photosEl.className = 'media';
+      photosEl.removeAttribute('data-carousel');
+      photosEl.style.setProperty('--ratio', frame);
+      photosEl.innerHTML = `<div class="photo-single" style="aspect-ratio:${frame}">
+        <div class="media-add" id="photo-add" role="button" tabindex="0" aria-label="Add photos">${art}</div>
+      </div>`;
+    } else {
+      const sizes = '(min-width: 600px) 528px, 100vw';
+      const slides = attachments.map((a, i) => `<div class="carousel-slide" role="group" aria-roledescription="slide" aria-label="Photo ${i + 1} of ${count}">
+        <div class="photo-frame">
+          <div class="zoom-layer">${photoImg(a, sizes, true, frame)}</div>
+        </div>
+      </div>`).join('');
+      const add = count < 5 ? `<div class="carousel-slide" role="group" aria-roledescription="slide" aria-label="Add photos">
+        <div class="photo-frame">
+          <div class="media-add" id="photo-add" role="button" tabindex="0" aria-label="Add photos">${art}</div>
+        </div>
+      </div>` : '';
+      const dotCount = count + (count < 5 ? 1 : 0);
+      const dots = attachments.map((_, i) => `<button class="cdot${i === 0 ? ' on' : ''}" type="button" data-act="cdots" data-i="${i}" aria-label="Show photo ${i + 1}"${i === 0 ? ' aria-current="true"' : ''}></button>`).join('')
+        + (count < 5 ? `<button class="cdot" type="button" data-act="cdots" data-i="${count}" aria-label="Add photos"></button>` : '');
+      photosEl.className = 'media has-carousel';
+      photosEl.setAttribute('data-carousel', '');
+      photosEl.style.setProperty('--ratio', frame);
+      photosEl.innerHTML = `<div class="carousel" role="group" aria-roledescription="carousel" aria-label="Photos">
+        <div class="carousel-track" tabindex="0">${slides}${add}</div>
+      </div>
+      <div class="carousel-dots" style="--o:${-((dotCount - 1) / 2)}">${dots}</div>`;
+    }
     hydrate(photosEl);
+    // The media element survives a render, so its zoom wiring stays. It reads
+    // the current slides when it opens. Re-wiring here would stack pointer
+    // listeners and open one overlay per add, which darkens the veil.
+    delete photosEl.dataset.wired;
+    wireCarousels(photosEl.parentElement);
+    wirePhotoZooms(photosEl.parentElement);
     sync();
   }
 
   function renderTags() {
     tagBox.innerHTML = tags.map((t) => `<span class="tagchip">#${esc(t)}<button type="button" data-rm-tag="${esc(t)}" aria-label="Remove #${esc(t)}">${icon('x')}</button></span>`).join('');
     tagInput.hidden = tags.length >= 3;
-    tagInput.placeholder = tags.length ? 'Add another tag' : 'Add up to 3 tags';
+    tagInput.placeholder = 'Tag';
     sync();
   }
 
@@ -4104,9 +4762,13 @@ function openCompose(restore) {
     openCropEditor(index);
   }
 
-  function refresh() {
+  function refresh(focusIndex) {
     if (!el.isConnected) return;
     renderPhotos();
+    if (attachments.length && photosEl.classList.contains('has-carousel')) {
+      const target = clamp(Number.isInteger(focusIndex) ? focusIndex : 0, 0, attachments.length - 1);
+      carouselGo(photosEl, target, false);
+    }
     sync();
   }
 
@@ -4152,15 +4814,15 @@ function openCompose(restore) {
     }
   });
 
+  photosEl.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (!e.target.closest('#photo-add')) return;
+    e.preventDefault();
+    e.target.closest('#photo-add').click();
+  });
+
   photosEl.addEventListener('click', (e) => {
-    const rm = e.target.closest('[data-rm]');
-    if (rm) {
-      const i = Number(rm.dataset.rm);
-      if (Number.isInteger(i)) removeAt(i);
-      return;
-    }
-    const edit = e.target.closest('[data-edit]');
-    if (edit) { openEditor(Number(edit.dataset.edit) || 0); return; }
+    if (performance.now() < suppressClickUntil) return;
     if (e.target.closest('#photo-add')) {
       file.multiple = 5 - attachments.length > 1;
       file.click();
@@ -4198,11 +4860,21 @@ function openCompose(restore) {
     tagInput.value = '';
   });
 
-  ratioBtn.addEventListener('click', () => openEditor(0));
+  editPhotoBtn.addEventListener('click', () => {
+    const n = attachments.length;
+    if (!n) return;
+    let index = photosEl.classList.contains('has-carousel') ? (photosEl._index || 0) : 0;
+    if (index >= n) {
+      index = n - 1;
+      if (photosEl.classList.contains('has-carousel')) carouselGo(photosEl, index, false);
+    }
+    openEditor(index);
+  });
+
   discard.addEventListener('click', () => {
     if (discard.disabled) return;
     if (editing) { history.back(); return; }
-    openConfirm('discard');
+    openDiscardMenu();
   });
 
   file.addEventListener('change', async () => {
@@ -4340,6 +5012,28 @@ function openCompose(restore) {
   return activeCompose;
 }
 
+function showComposeFooterClone(footer, zIndex) {
+  if (!footer) return null;
+  const clone = footer.cloneNode(true);
+  clone.classList.add('compose-foot-clone');
+  clone.setAttribute('aria-hidden', 'true');
+  clone.inert = true;
+  clone.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+  if (!matchMedia('(max-width: 899px)').matches) {
+    const r = footer.getBoundingClientRect();
+    clone.style.position = 'fixed';
+    clone.style.left = r.left + 'px';
+    clone.style.top = r.top + 'px';
+    clone.style.width = r.width + 'px';
+    clone.style.height = r.height + 'px';
+    clone.style.right = 'auto';
+    clone.style.bottom = 'auto';
+  }
+  if (zIndex) clone.style.zIndex = String(zIndex);
+  ($('#app') || document.body).append(clone);
+  return clone;
+}
+
 function openCropEditor(index = 0) {
   const comp = activeCompose;
   if (!comp) return;
@@ -4353,29 +5047,60 @@ function openCropEditor(index = 0) {
   let lastTap = null;
   let cleanupResize = null;
   let stageRect = null;
+  const sourceFrame = (() => {
+    const media = comp.el.querySelector('#compose-photos');
+    const slide = media && media.querySelectorAll('.carousel-slide')[current];
+    return slide ? slide.querySelector('.photo-frame') : null;
+  })();
+  let morphSource = null;
+  if (sourceFrame) {
+    const r = sourceFrame.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth) {
+      morphSource = { left: r.left, top: r.top, width: r.width, height: r.height };
+    }
+  }
+  const hiddenZooms = [];
+  const hideZoom = (frame) => {
+    const zoom = frame && frame.querySelector('.zoom-layer');
+    if (zoom && !hiddenZooms.includes(zoom)) {
+      zoom.style.visibility = 'hidden';
+      hiddenZooms.push(zoom);
+    }
+  };
+  const restoreZooms = () => {
+    for (const zoom of hiddenZooms) zoom.style.visibility = '';
+    hiddenZooms.length = 0;
+  };
 
   const entry = mountLayer(`
+    <div class="crop-veil" aria-hidden="true"></div>
     <header class="layer-h">
       <button class="icon-btn" type="button" data-act="close" aria-label="Back">${icon('arrow-left')}</button>
-      <h2>Crop</h2>
-      <div class="layer-a"><span class="crop-count" id="crop-count"></span></div>
+      <h2>Edit photo</h2>
+      <div class="layer-a">
+        <span class="crop-count" id="crop-count"></span>
+        <button class="icon-btn" id="crop-remove" type="button" aria-label="Remove photo" title="Remove photo">${icon('trash-2')}</button>
+      </div>
     </header>
     <div class="layer-body crop-body">
       <div class="crop-stage-wrap" id="crop-stage-wrap">
-        <div class="crop-stage" id="crop-stage" tabindex="0" role="application" aria-label="Crop photo"></div>
+        <div class="crop-stage" id="crop-stage" tabindex="0" role="application" aria-label="Edit photo"></div>
       </div>
       <div class="crop-bottom">
         <div class="crop-film" id="crop-film"></div>
         <div class="seg five ratio-seg crop-ratio" id="crop-ratio">
           ${PHOTO_RATIO_KEYS.map((key) => `<button class="${comp.ratio === key ? 'on' : ''}" type="button" data-v="${key}">${ratioLabel(key)}</button>`).join('')}
         </div>
-        <input class="crop-zoom" id="crop-zoom" type="range" min="1" max="4" step=".01" value="1" aria-label="Zoom photo">
+        <div class="crop-zoom-row">
+          <button class="crop-zoom-btn" id="crop-zoom-out" type="button" aria-label="Zoom out">${icon('minus')}</button>
+          <input class="crop-zoom" id="crop-zoom" type="range" min="1" max="4" step=".01" value="1" aria-label="Zoom photo">
+          <button class="crop-zoom-btn" id="crop-zoom-in" type="button" aria-label="Zoom in">${icon('plus')}</button>
+        </div>
         <button class="btn block crop-done" id="crop-done" type="button">Done</button>
       </div>
     </div>
   `, {
-    up: true,
-    cls: 'crop-layer',
+    cls: 'crop-layer photo-edit-layer',
     descriptor: { type: 'crop' },
     capture() { return { index: current }; },
     onClose() {
@@ -4383,18 +5108,48 @@ function openCropEditor(index = 0) {
       cancelCropFrames();
       activeCrop = null;
       comp.saveDraftNow();
-      // Refresh the composer after the crop layer has finished sliding away.
-      setTimeout(() => comp.refresh(), 260);
+      const remain = comp.attachments.length;
+      let footerClone = null;
+      if (!morphSource || !remain || !stage) {
+        footerClone = showComposeFooterClone(comp.el.querySelector('.compose-foot'));
+        entry.afterClose = () => { restoreZooms(); if (footerClone) footerClone.remove(); };
+        if (stage) stage.style.opacity = '0';
+        return;
+      }
+      const focus = clamp(current, 0, remain - 1);
+      comp.refresh(focus);
+      footerClone = showComposeFooterClone(comp.el.querySelector('.compose-foot'));
+      entry.afterClose = () => { restoreZooms(); if (footerClone) footerClone.remove(); };
+      const media = comp.el.querySelector('#compose-photos');
+      const slides = media ? media.querySelectorAll('.carousel-slide') : [];
+      const frame = slides[focus] && slides[focus].querySelector('.photo-frame');
+      const rect = frame ? frame.getBoundingClientRect() : null;
+      const base = stageRect || stage.getBoundingClientRect();
+      if (frame) hideZoom(frame);
+      if (rect && rect.width && base.width) {
+        const scale = rect.width / base.width;
+        const dx = (rect.left + rect.width / 2) - (base.left + base.width / 2);
+        const dy = (rect.top + rect.height / 2) - (base.top + base.height / 2);
+        stage.style.transition = 'transform var(--t-layer) var(--ease)';
+        stage.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`;
+        stage.style.willChange = 'transform';
+      } else {
+        stage.style.opacity = '0';
+      }
     }
   });
+  entry.closeMs = VEIL_MS + 20;
 
   const el = entry.el;
   const wrap = $('#crop-stage-wrap', el);
   const stage = $('#crop-stage', el);
   const film = $('#crop-film', el);
   const count = $('#crop-count', el);
+  const removeBtn = $('#crop-remove', el);
   const ratioSeg = $('#crop-ratio', el);
   const zoom = $('#crop-zoom', el);
+  const zoomOut = $('#crop-zoom-out', el);
+  const zoomIn = $('#crop-zoom-in', el);
 
   const frameRatio = () => ratioFor(comp.ratio, list);
   const photo = () => list[current];
@@ -4423,6 +5178,8 @@ function openCropEditor(index = 0) {
     const value = a ? a.crop.z : 1;
     zoom.value = String(value);
     zoom.style.setProperty('--p', ((value - 1) / 3).toFixed(4));
+    if (zoomOut) zoomOut.disabled = !a || value <= 1.001;
+    if (zoomIn) zoomIn.disabled = !a || value >= 3.999;
   }
 
   function updateImage() {
@@ -4487,13 +5244,26 @@ function openCropEditor(index = 0) {
     renderFilm();
   }
 
+  function removeCurrent() {
+    if (!list.length) return;
+    comp.removeAt(current);
+    if (!list.length) { history.back(); return; }
+    current = clamp(current, 0, list.length - 1);
+    layout();
+    renderFilm();
+    comp.saveDraft();
+  }
+
   function renderFilm() {
-    film.hidden = list.length < 2;
-    film.innerHTML = list.map((a, i) => `<button class="film-thumb${i === current ? ' on' : ''}" type="button" data-film="${i}" aria-label="Photo ${i + 1}">
+    const multi = list.length > 1;
+    const scroll = film.scrollLeft;
+    film.hidden = !multi;
+    film.innerHTML = list.map((a, i) => `<button class="film-thumb${i === current ? ' on' : ''}" type="button" data-film="${i}" aria-label="Photo ${i + 1}, drag to reorder">
       ${editorImg(a, '1 / 1')}
     </button>`).join('');
-    if (count) count.textContent = list.length > 1 ? `${current + 1} of ${list.length}` : '';
+    if (count) count.textContent = multi ? `${current + 1} of ${list.length}` : '';
     hydrate(film);
+    film.scrollLeft = scroll;
   }
 
   const pointers = new Map();
@@ -4695,9 +5465,119 @@ function openCropEditor(index = 0) {
     else if (e.key === '0') { e.preventDefault(); resetCrop(); }
   });
 
+  let filmDrag = null;
+  let filmClickUntil = 0;
+
   film.addEventListener('click', (e) => {
+    if (performance.now() < filmClickUntil) return;
     const btn = e.target.closest('[data-film]');
     if (btn) select(Number(btn.dataset.film));
+  });
+
+  film.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const thumb = e.target.closest('[data-film]');
+    if (!thumb || list.length < 2) return;
+    const items = [...film.querySelectorAll('[data-film]')];
+    const rects = items.map((el) => el.getBoundingClientRect());
+    const step = rects.length > 1 ? rects[1].left - rects[0].left : rects[0].width + 8;
+    if (!step) return;
+    filmDrag = {
+      id: e.pointerId,
+      index: Number(thumb.dataset.film),
+      x: e.clientX,
+      y: e.clientY,
+      dx: 0,
+      target: Number(thumb.dataset.film),
+      step,
+      items,
+      moved: false,
+      thumb
+    };
+    try { thumb.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+
+  film.addEventListener('pointermove', (e) => {
+    if (!filmDrag || e.pointerId !== filmDrag.id) return;
+    const dx = e.clientX - filmDrag.x;
+    const dy = e.clientY - filmDrag.y;
+    if (!filmDrag.moved) {
+      if (Math.hypot(dx, dy) < 6) return;
+      if (Math.abs(dy) > Math.abs(dx) * 1.1) { filmDrag = null; return; }
+      filmDrag.moved = true;
+      filmDrag.thumb.classList.add('dragging');
+      film.classList.add('reordering');
+    }
+    const min = -filmDrag.index * filmDrag.step;
+    const max = (list.length - 1 - filmDrag.index) * filmDrag.step;
+    filmDrag.dx = clamp(dx, min, max);
+    filmDrag.target = clamp(filmDrag.index + Math.round(filmDrag.dx / filmDrag.step), 0, list.length - 1);
+    filmDrag.items.forEach((el, i) => {
+      if (i === filmDrag.index) {
+        el.style.transform = `translateX(${filmDrag.dx}px)`;
+      } else if (filmDrag.index < filmDrag.target && i > filmDrag.index && i <= filmDrag.target) {
+        el.style.transform = `translateX(${-filmDrag.step}px)`;
+      } else if (filmDrag.target < filmDrag.index && i >= filmDrag.target && i < filmDrag.index) {
+        el.style.transform = `translateX(${filmDrag.step}px)`;
+      } else {
+        el.style.transform = '';
+      }
+    });
+    if (e.cancelable) e.preventDefault();
+  });
+
+  function endFilmDrag() {
+    if (!filmDrag) return;
+    const d = filmDrag;
+    filmDrag = null;
+    film.classList.remove('reordering');
+    if (!d.moved) { d.items.forEach((el) => el.classList.remove('dragging')); return; }
+    filmClickUntil = performance.now() + 280;
+    const target = d.target;
+    if (target !== d.index) {
+      const [a] = list.splice(d.index, 1);
+      list.splice(target, 0, a);
+      current = target;
+      comp.saveDraft();
+      layout();
+      if (count) count.textContent = `${current + 1} of ${list.length}`;
+      d.items.forEach((el) => el.classList.toggle('on', el === d.thumb));
+    }
+    d.thumb.classList.remove('dragging');
+    d.thumb.style.transform = `translateX(${(target - d.index) * d.step}px)`;
+    setTimeout(() => {
+      if (!film.isConnected) return;
+      d.items.forEach((el) => { el.style.transform = ''; });
+      renderFilm();
+    }, 200);
+  }
+
+  film.addEventListener('pointerup', endFilmDrag);
+  film.addEventListener('pointercancel', () => {
+    if (!filmDrag) return;
+    const d = filmDrag;
+    filmDrag = null;
+    film.classList.remove('reordering');
+    d.items.forEach((el) => { el.style.transform = ''; el.classList.remove('dragging'); });
+  });
+
+  removeBtn?.addEventListener('click', removeCurrent);
+
+  const zoomCenter = () => {
+    const r = stageRect || stage.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  };
+  zoomOut?.addEventListener('click', () => {
+    const a = photo();
+    if (!a) return;
+    const c = zoomCenter();
+    zoomTo(a.crop.z / 1.14, c.x, c.y);
+  });
+  zoomIn?.addEventListener('click', () => {
+    const a = photo();
+    if (!a) return;
+    const c = zoomCenter();
+    zoomTo(a.crop.z * 1.14, c.x, c.y);
   });
 
   ratioSeg.addEventListener('click', (e) => {
@@ -4732,9 +5612,56 @@ function openCropEditor(index = 0) {
 
   activeCrop = { entry, select };
   renderFilm();
+  layout();
+  if (morphSource && sourceFrame) {
+    const radiusHost = sourceFrame.closest('.carousel') || sourceFrame;
+    const radius = getComputedStyle(radiusHost).borderTopLeftRadius;
+    if (radius) stage.style.setProperty('--sr', radius);
+    const sourceZoom = sourceFrame.querySelector('.zoom-layer');
+    if (sourceZoom) {
+      // The first frame is a clone of the already loaded post image, so the
+      // photo is visible from the first pixel and moves instead of fading.
+      const clone = sourceZoom.cloneNode(true);
+      clone.classList.add('crop-morph');
+      stage.append(clone);
+      hideZoom(sourceFrame);
+      const own = stage.querySelector('img');
+      const dropClone = () => {
+        if (!clone.isConnected) return;
+        clone.classList.add('leaving');
+        setTimeout(() => clone.remove(), 160);
+      };
+      stage.addEventListener('pointerdown', () => clone.remove(), { once: true, capture: true });
+      if (own && own.complete && own.naturalWidth) setTimeout(dropClone, 360);
+      else if (own) own.addEventListener('load', () => setTimeout(dropClone, 360), { once: true });
+      else setTimeout(dropClone, 360);
+    } else {
+      const hideSource = () => { if (entry.el.isConnected) hideZoom(sourceFrame); };
+      const img = stage.querySelector('img');
+      if (!img || (img.complete && img.naturalWidth)) hideSource();
+      else img.addEventListener('load', hideSource, { once: true });
+    }
+  }
+  if (morphSource && stageRect && stageRect.width && !reducedMotion()) {
+    const scale = morphSource.width / stageRect.width;
+    const dx = (morphSource.left + morphSource.width / 2) - (stageRect.left + stageRect.width / 2);
+    const dy = (morphSource.top + morphSource.height / 2) - (stageRect.top + stageRect.height / 2);
+    stage.style.transition = 'none';
+    stage.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`;
+    void stage.offsetWidth;
+    stage.style.transition = 'transform var(--t-layer) var(--ease)';
+    stage.style.willChange = 'transform';
+    requestAnimationFrame(() => {
+      if (!stage.isConnected) return;
+      stage.style.transform = 'translate3d(0, 0, 0) scale(1)';
+      setTimeout(() => { if (stage.isConnected) stage.style.willChange = ''; }, 340);
+    });
+  }
   requestAnimationFrame(() => {
-    layout();
-    stage.focus({ preventScroll: true });
+    if (stage.isConnected) stage.focus({ preventScroll: true });
+    if (morphSource && stageRect) {
+      setTimeout(() => { if (stage.isConnected) stageRect = stage.getBoundingClientRect(); }, 340);
+    }
   });
   return activeCrop;
 }
@@ -4765,11 +5692,11 @@ function openAvatarCrop(avatar, onConfirm, onCancel) {
   const entry = mountLayer(`
     <header class="layer-h">
       <button class="icon-btn" type="button" data-act="close" aria-label="Back">${icon('arrow-left')}</button>
-      <h2>Crop photo</h2>
+      <h2>Edit photo</h2>
     </header>
     <div class="layer-body crop-body">
       <div class="crop-stage-wrap" id="avatar-crop-wrap">
-        <div class="crop-stage" id="avatar-crop-stage" tabindex="0" aria-label="Crop profile photo"></div>
+        <div class="crop-stage" id="avatar-crop-stage" tabindex="0" aria-label="Edit profile photo"></div>
       </div>
       <div class="crop-bottom">
         <input class="crop-zoom" id="avatar-crop-zoom" type="range" min="1" max="4" step=".01" value="1" aria-label="Zoom photo">
@@ -5278,22 +6205,12 @@ function openConfirm(kind) {
       title: 'Sign out',
       message: 'Your demo data stays on this device.',
       label: 'Sign out'
-    },
-    discard: {
-      title: 'Discard draft',
-      message: 'This removes the text and photos from this draft.',
-      label: 'Discard'
     }
   }[kind] || null;
   if (!copy) return;
   confirmAction = () => {
     if (kind === 'reset') resetDemo();
     else if (kind === 'logout') signOut();
-    else if (kind === 'discard') {
-      if (activeCompose) activeCompose.discardNow();
-      if (activeCompose || layers.length > 1) history.go(-2);
-      else history.back();
-    }
   };
 
   mountLayer(`
@@ -5348,20 +6265,58 @@ function swapIn(el) {
   setTimeout(() => el.classList.remove('swap-in'), 340);
 }
 
+let tabPillX = null;
+let tabPillRaf = 0;
+
+function placeTabPill(animate) {
+  if (!tabbarEl || !tabPillEl) return;
+  const tab = $('.tab[aria-current="page"]', tabbarEl);
+  if (!tab) return;
+  const bar = tabbarEl.getBoundingClientRect();
+  const rect = tab.getBoundingClientRect();
+  if (!bar.width || !rect.width) return;
+  // Equal 3px margins. The bar border is outside the containing block.
+  const width = rect.width - 6;
+  const x = rect.left - bar.left - tabbarEl.clientLeft + 3;
+  if (!animate) {
+    tabbarEl.classList.remove('pill-ready');
+    cancelAnimationFrame(tabPillRaf);
+    tabPillRaf = 0;
+  }
+  if (tabPillEl.style.width !== width + 'px') tabPillEl.style.width = width + 'px';
+  if (tabPillX !== x || !animate) {
+    tabPillEl.style.transform = `translate3d(${x}px, 0, 0)`;
+    tabPillX = x;
+  }
+  if (!tabbarEl.classList.contains('pill-ready')) {
+    tabPillRaf = requestAnimationFrame(() => {
+      tabPillRaf = 0;
+      tabbarEl.classList.add('pill-ready');
+    });
+  }
+}
+
 function switchTab(name, opts = {}) {
   const view = viewEl(name);
   if (!view) return false;
+  // Dismiss the keyboard before the page moves, so its close cannot reflow
+  // the incoming view halfway through the transition.
+  const focused = document.activeElement;
+  if (isTextInput(focused) && !view.contains(focused)) dismissKeyboard();
+  else if (currentKeyboardHeight || focused) readKeyboard();
   const prevName = currentTab;
   const prev = prevName && viewEl(prevName);
   if (prev) ui.scrolls[prevName] = prev.scrollTop;
+  const animate = prev && opts.animate !== false && !opts.noAnimate && !reducedMotion();
 
   if (name === prevName) {
     if (opts.keepScroll) view.scrollTop = opts.scroll != null ? opts.scroll : (ui.scrolls[name] || 0);
     else {
-      view.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
+      animateScrollTop(view, 0);
       ui.scrolls[name] = 0;
     }
     ui.tab = name;
+    placeTabPill(true);
     scheduleScrollbar();
     return false;
   }
@@ -5384,12 +6339,12 @@ function switchTab(name, opts = {}) {
     if (b.dataset.tab === name) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   });
+  placeTabPill(animate);
 
   syncInert();
   tabTransitioning = true;
   scrollIndicator.classList.remove('on');
 
-  const animate = prev && opts.animate !== false && !opts.noAnimate && !reducedMotion();
   if (animate) {
     prev.classList.add('tab-leave');
     view.classList.add('tab-enter');
@@ -5469,6 +6424,7 @@ function login(rawId) {
   renderAll();
   setTab('feed', { keepScroll: true, noHistory: true, animate: false });
   $('#shell').hidden = false;
+  placeTabPill(false);
   resetNav();
 
   const screen = $('#login');
@@ -5702,6 +6658,13 @@ function bindEvents() {
         deleteReply(el.dataset.post, id);
         if (layers.length) history.back();
         break;
+      case 'discard-menu-delete': showDiscardMenuView(el.closest('.action-sheet'), 'confirm'); break;
+      case 'discard-menu-back': showDiscardMenuView(el.closest('.action-sheet'), 'actions'); break;
+      case 'discard-menu-confirm':
+        if (activeCompose) activeCompose.discardNow();
+        if (activeCompose || layers.length > 1) history.go(-2);
+        else if (layers.length) history.back();
+        break;
       case 'reply-cancel': {
         const layer = el.closest('.layer');
         const entry = layers.find((e) => e.el === layer);
@@ -5751,7 +6714,7 @@ function bindEvents() {
     if (currentKeyboardHeight > 0) {
       const active = document.activeElement;
       if (isTextInput(active) && active.blur) active.blur();
-      setKeyboardTarget(0);
+      readKeyboard();
       try { history.pushState(navSnapshot(navIndex), ''); } catch (err) {}
       return;
     }
@@ -5771,6 +6734,7 @@ function bindEvents() {
 
   addEventListener('keydown', (e) => {
     keyboardMode = true;
+    if (e.key === 'Tab') $$('.focus-restored').forEach((node) => node.classList.remove('focus-restored'));
     const active = document.activeElement;
     const typing = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable);
     if (e.key === 'Escape') {
@@ -5877,6 +6841,7 @@ function bindEvents() {
 
   document.addEventListener('pointerdown', () => {
     keyboardMode = false;
+    $$('.focus-restored').forEach((node) => node.classList.remove('focus-restored'));
     $$('.post.is-focus').forEach((el) => el.classList.remove('is-focus'));
   }, true);
 
@@ -5907,7 +6872,7 @@ function bindPostGestures() {
     if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 12) { lastTap = null; return; }
     const post = e.target.closest && e.target.closest('.post[data-post]');
     if (!post) { lastTap = null; return; }
-    if (e.target.closest('.post-preview, button, a, input, textarea, select, [contenteditable], .acts, .post-tags, .post-h')) {
+    if (e.target.closest('button, a, input, textarea, select, [contenteditable], .acts, .post-tags, .post-h')) {
       lastTap = null;
       return;
     }
@@ -5929,7 +6894,7 @@ function bindPostGestures() {
   document.addEventListener('dblclick', (e) => {
     const post = e.target.closest && e.target.closest('.post[data-post]');
     if (!post) return;
-    if (e.target.closest('.post-preview, button, a, input, textarea, select, [contenteditable], .acts, .post-tags, .post-h, .post-text')) return;
+    if (e.target.closest('button, a, input, textarea, select, [contenteditable], .acts, .post-tags, .post-h, .post-text')) return;
     toggleLike(post.dataset.post, post.querySelector('[data-act="like"]'), {
       force: true,
       origin: { x: e.clientX, y: e.clientY }
@@ -5950,15 +6915,27 @@ function bindGestures() {
     if (!mobile() || layers.length || e.touches.length !== 1) { gesture = null; return; }
     if (blocked(e.target)) { gesture = null; return; }
     const t = e.touches[0];
-    gesture = { x: t.clientX, y: t.clientY };
+    gesture = {
+      x: t.clientX,
+      y: t.clientY,
+      lastT: e.timeStamp || performance.now(),
+      samples: [{ x: t.clientX, t: e.timeStamp || performance.now() }]
+    };
   }, { passive: true });
 
   document.addEventListener('touchmove', (e) => {
     if (!gesture) return;
+    if (e.touches.length !== 1) { gesture = null; return; }
     const t = e.touches[0];
     const dx = t.clientX - gesture.x;
     const dy = t.clientY - gesture.y;
-    if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) gesture = null;
+    if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) { gesture = null; return; }
+    const now = e.timeStamp || performance.now();
+    gesture.lastT = now;
+    // Keep a short position window, so a flick is judged by the last 110ms
+    // rather than by one noisy move or the slow start of the gesture.
+    gesture.samples.push({ x: t.clientX, t: now });
+    while (gesture.samples.length > 2 && now - gesture.samples[0].t > 110) gesture.samples.shift();
   }, { passive: true });
 
   document.addEventListener('touchend', (e) => {
@@ -5966,9 +6943,19 @@ function bindGestures() {
     const t = e.changedTouches[0];
     const dx = t.clientX - gesture.x;
     const dy = t.clientY - gesture.y;
+    const held = (e.timeStamp || performance.now()) - gesture.lastT;
+    const first = gesture.samples[0];
+    const last = gesture.samples[gesture.samples.length - 1];
+    const span = last.t - first.t;
+    const vx = held < 120 && span > 0 ? (last.x - first.x) / span : 0;
+    const flick = Math.abs(vx) > .35
+      && Math.sign(vx) === Math.sign(dx)
+      && Math.abs(dx) > 24;
     gesture = null;
-    const horizontal = Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.4;
-    if (!horizontal || layers.length) return;
+    if (layers.length) return;
+    const threshold = Math.max(52, Math.min(88, innerWidth * .14));
+    const horizontal = Math.abs(dx) > Math.abs(dy) * 1.35;
+    if (!horizontal || (Math.abs(dx) <= threshold && !flick)) return;
     const index = TABS.indexOf(currentTab);
     const next = dx < 0 ? index + 1 : index - 1;
     if (next < 0 || next >= TABS.length) return;
@@ -6045,6 +7032,7 @@ function boot() {
   $$('[data-version]').forEach((el) => { el.textContent = 'V' + APP_VERSION; });
   bindEvents();
   initViewport();
+  initEmojiImages();
 
   $$('.view').forEach((view) => {
     view.addEventListener('scroll', () => {

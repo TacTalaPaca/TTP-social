@@ -6,7 +6,7 @@ Koinara is a fast single-page app with four tabs: Feed, Explore, Chat, and Profi
 
 - Live demo: https://tactalapaca.github.io/TTP-social/
 - Repository: https://github.com/TacTalaPaca/TTP-social
-- Version: 1.13
+- Version: 1.14
 - License: PolyForm Noncommercial 1.0.0
 
 ## Features
@@ -14,11 +14,14 @@ Koinara is a fast single-page app with four tabs: Feed, Explore, Chat, and Profi
 - Plain HTML, CSS, and JavaScript. No build step.
 - Works from `file://` and over HTTP.
 - Light and dark themes.
+- Bundled the Noto 3D Emoji set as on-demand inline AVIF images for Chromium, Firefox, and Apple, in messages and text fields.
+- A direct post editor that is the real post, with a full-size media carousel and a single add slide.
+- A full-screen Edit photo interface with crop, remove, and drag reorder.
 - Local accounts, posts, threaded comments, chats, follows, saves, and likes.
 - A larger local demo database: 28 accounts, 121 posts, and 339 comments.
 - Curated Explore with trending tags, suggested people, a ranked discover feed, and recent photos.
 - Search by text, #tag, or @handle with ranked, paginated results.
-- Locally compressed AVIF uploads with a full-screen crop editor. Crops are baked into new AVIF files on publish and Save.
+- Locally compressed AVIF uploads with a full-screen Edit photo interface. Crops are baked into new AVIF files on publish and Save.
 - Up to five photos per post, with shared aspect ratio and per-photo pan and zoom.
 - One-photo-per-swipe carousels.
 - Pinch-to-zoom on post photos with elastic return.
@@ -72,6 +75,7 @@ Required Notice: Copyright TacTalaPaca (https://github.com/TacTalaPaca)
 ## Credits
 
 - Typeface: Atkinson Hyperlegible Next, SIL Open Font License 1.1. See `assets/fonts/OFL.txt`.
+- Emoji: Noto Emoji 3D 2.57.0, SIL Open Font License 1.1. See `emojis/OFL.txt`.
 - Icons: Lucide, ISC License. See `assets/icons/LICENSE`.
 - AVIF encoder: `@saschazar/wasm-avif`, MIT License. See `assets/avif/LICENSE`.
 - Brand mark and app icon: TacTalaPaca.

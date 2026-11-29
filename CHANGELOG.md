@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.14
+
+- Removed the mobile tab labels, moved the bar above the system bar, and matched the New post plus to the other icons.
+- Rebuilt the mobile nav as a 94% opaque floating bar with a sliding selection pill. The pill moves on a transform-only 280ms curve, keeps equal 3px margins on every side, and recomputes its geometry only on a tab change or resize. New post now fills the same tab cell and pill shape.
+- Removed the search bar container so the field floats with the gutter on every side, and made the follower and following search sticky.
+- Rebuilt the carousel indicators as one capsule that travels across a row of quiet dots. The indicator is a single compositor transform, follows the drag at fractional progress, and settles with the pager ease, so no dot ever stretches or redraws.
+- Switched Android to `interactive-widget=resizes-content` and removed the JavaScript shell sizing there. WebKit alone sizes the shell while the keyboard is open. No fake inset sits between the composer and the keyboard, and Gecko uses zero.
+- Moved the chat composer and the comment reply bar into their layer flow. The comment and chat content fade at the bottom, with extra bottom space so the last line clears the fade.
+- Reworked the chat: layer dot texture, day dividers, `--r` bubbles with grouped corners, times inside each bubble like Telegram, a growing textarea, sent-bubble lift and typing animations, and a centered latest arrow. Threads open pinned to the newest message and stay pinned through keyboard open and close with one ResizeObserver.
+- Animated comment threads on open, close, show more, delete, and send. Opening reveals the last reply 48px above the bar after 280ms, hiding centers the main comment, and every auto-scroll shares one 520ms ease-in-out sine curve on a compositor track. The track moves inside a clipped wrapper, so a downward transform cannot grow the scroll range while it runs.
+- Kept one scroll animation per scroller, removed per-frame layout reads, and held the chat animations at 120 Hz with no dropped frames.
+- Fixed the latest arrow reappearing during its own scroll and enlarged it to 40px. It no longer takes focus from the composer, so jumping to the newest message keeps the keyboard open.
+- Defined the comment and chat send controls, removed native button appearance, and added a hairline edge so they cannot blend into the surface.
+- Kept the chat composer focused after sending, including when Send is tapped, and animated the sent bubble up from the composer while the typing row waits its turn.
+- Added Telegram-style emoji-only messages. The bubble disappears, the glyphs step down in size by grapheme count, and the time moves to a small chip below the message.
+- Replaced the unreliable 3D emoji fonts with on-demand AVIF images generated from Noto Emoji 3D 2.57.0. Inline text replacement uses Intl.Segmenter and a MutationObserver, keeps the original character in alt, falls back to the raw character on a missing file, and skips code. The emoji line is 1.2 and the time chip has no gap. Removed the CBDT and SVG font builds.
+- Added the 3D emoji to every writable field through a mirror layer behind it. The field keeps its caret, selection, focus, and keyboard while the mirror paints the same value with images, copies the field metrics, and follows scroll and programmatic value changes. Covered the chat, replies, posts, search, names, and bios.
+- Made the chat tab unread dot use the tab color, so it fades with the icon when the tab is not selected.
+- Removed the forced 24px bottom inset on Android Chrome. The fake bar no longer appears above the keyboard or lifts the composer off the keys.
+- Rebuilt New post as the real post instead of a form with a separate preview. It uses the post header, 16px text metrics, full-size media carousel at the selected ratio, tag row, and action row, all editable in place.
+- Added one extra add-photo slide to the composer media. The whole frame is a role button with a flat surface, a faint dot field, a large faded image mark, and the label Add photos. The whole surface and the mark strengthen on hover and press. It disappears at five photos. Photos keep pinch zoom. The square Edit button sits next to Discard in the composer footer.
+- Fixed the add-photo placeholder on desktop. Pointer capture now starts with the drag instead of the press, so the browser no longer retargets the click to the carousel track.
+- Carousel photo frames are square. The carousel container owns the corners, so dragging between photos never shows rounded seams. Photo zoom and the Edit photo morph read that container radius.
+- The New post text field starts at one line, grows a line at a time, and has no corner radius.
+- Mobile tab swipes now use a viewport relative distance and accept a quick flick judged over a short velocity window, with a cancel when a second finger lands. The gesture still switches on release and never follows the finger.
+- Fixed composer photo zoom after adding images. The media keeps one zoom wiring across renders, so a pinch no longer stacks handlers, opens several overlays, darkens the veil, or lags.
+- Fixed the search icon painting behind the field. The Explore and people search fields no longer reserve a large empty left gap with no icon. The icon now sits above the field layer.
+- A layer close no longer paints the keyboard focus ring on the button that opened it. The ring returns on the next Tab.
+- The Edit photo filmstrip drag slides the thumb without scaling it.
+- Carousel paging now uses a softer pager ease over 380ms for a full page, and settles by distance so a short snap finishes sooner. The indicator capsule shares the same curve and duration.
+- A press no longer stops a running carousel page. Only a clear horizontal drag takes over, from the painted position, so taps and vertical scrolls cannot jitter the swipe or leave it half way. Rapid swipes queue cleanly and always land on a full page.
+- The add-photo slide swipes and lands like any other photo, with square frame edges inside the carousel container.
+- Fixed the composer so the page, carousel, and pinch zoom share gestures. The photo is not wrapped in a button, and the add frame is a role button, so the carousel can swipe back from the placeholder and the page can scroll over it.
+- Renamed the crop interface to Edit photo. It opens from the photo frame with a transform-only morph: the source hides, a clone of the loaded image moves into the stage, and the veil and chrome fade. Closing refreshes the post photo, hides the new source, returns the stage under the composer footer, and restores the source after the layer leaves.
+- Added remove and drag reorder to the Edit photo interface. The filmstrip thumbnails drag into place and settle with the shared ease. The composer footer keeps a square Edit button next to Discard.
+- The Edit photo zoom row uses square 50px minus and plus buttons, a 50px bar, equal 8px outer margins, and a 50px Done button.
+- The composer Discard now opens the same bottom sheet as the comment options, with Discard draft, a confirm view, and Cancel, instead of a full confirm page.
+- Photo zoom inside a layer no longer hides the app tab bar or search bar. The layer header and the composer footer stay above the zoomed photo, so the title and the Discard, Edit, and Post controls remain usable.
+- The Edit photo close morph keeps the composer footer above the returning photo on desktop as well, with the footer cloned at its measured box while the layer leaves.
+- Restored the always-visible character count and a filled secondary Discard button in the composer footer.
+- Fixed the Android back gesture with the keyboard open, so the first gesture closes the keyboard and keeps the layer.
+- Auto now snaps to one of the four standard ratios, nearest to the median photo aspect, instead of using a free natural ratio.
+- Bumped the service worker cache to `koinara-1.14`.
+
 ## 1.13
 
 - Moved the app scripts into `scripts/`.

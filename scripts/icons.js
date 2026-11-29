@@ -3,7 +3,7 @@
 const ICONS = {
   'arrow-left': `<path d="m12 19-7-7 7-7" /> <path d="M19 12H5" />`,
   'arrow-up': `<path d="m5 12 7-7 7 7" /> <path d="M12 19V5" />`,
-  'arrow-right': `<path d="M5 12h14" /> <path d="m12 5 7 7-7 7" />`,
+  'arrow-down': `<path d="m5 12 7 7 7-7" /> <path d="M12 5v14" />`,
   'bookmark': `<path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z" />`,
   'check': `<path d="M20 6 9 17l-5-5" />`,
   'chevron-right': `<path d="m9 18 6-6-6-6" />`,
@@ -18,6 +18,7 @@ const ICONS = {
   'message-circle': `<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" />`,
   'more-horizontal': `<circle cx="12" cy="12" r="1" /> <circle cx="19" cy="12" r="1" /> <circle cx="5" cy="12" r="1" />`,
   'trash-2': `<path d="M10 11v6" /> <path d="M14 11v6" /> <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /> <path d="M3 6h18" /> <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />`,
+  'minus': `<path d="M5 12h14" />`,
   'message-square': `<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" />`,
   'newspaper': `<path d="M15 18h-5" /> <path d="M18 14h-8" /> <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2" /> <rect width="8" height="4" x="10" y="6" rx="1" />`,
   'pen': `<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />`,

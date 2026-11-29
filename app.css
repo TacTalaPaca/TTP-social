@@ -30,8 +30,6 @@
   --r: 9px;
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
-  --keyboard-height: 0px;
-  --keyboard-px: 0px;
   --composer-height: 62px;
   --t-mid: 190ms;
   --t-veil: 340ms;
@@ -39,6 +37,7 @@
   --t-layer: 300ms;
 
   --ease: cubic-bezier(.22, .78, .2, 1);
+  --ease-pager: cubic-bezier(.3, .6, .22, 1);
   color-scheme: light;
 }
 
@@ -57,17 +56,11 @@
   color-scheme: dark;
 }
 
-*, *::before, *::after { box-sizing: border-box; }
+/* Firefox resizes the layout viewport for its opaque navigation bar, so the
+   bottom safe area must not be added again there. */
+html.gecko { --safe-b: 0px; }
 
-#kb-probe {
-  position: fixed;
-  left: 0;
-  bottom: 0;
-  width: 1px;
-  height: env(keyboard-inset-height, 0px);
-  visibility: hidden;
-  pointer-events: none;
-}
+*, *::before, *::after { box-sizing: border-box; }
 
 html, body {
   height: 100%;
@@ -110,6 +103,8 @@ button {
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 input, textarea { border-radius: var(--r); }
@@ -121,6 +116,9 @@ h1, h2, h3, p { margin: 0; }
 [hidden] { display: none !important; }
 
 :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+/* A close returns focus by script, not by Tab, so the trigger should not
+   paint the keyboard ring. The next Tab or press clears this class. */
+.focus-restored:focus-visible { outline: none; }
 
 ::selection { background: var(--fg); color: var(--bg); }
 
@@ -467,6 +465,40 @@ html.authed #login { display: none; }
 .field:focus { border-color: var(--fg); }
 .field::-webkit-search-cancel-button { display: none; }
 
+/* Fields paint their value in a mirror layer so typed emoji can be images.
+   The field itself keeps the caret, selection, and keyboard on top. */
+.emoji-field { position: relative; display: block; min-width: 0; }
+.emoji-field.on-surface { background: var(--surface); border-radius: var(--r); }
+.emoji-field > .field,
+.emoji-field > .compose-area {
+  display: block;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--fg);
+}
+.emoji-mirror {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  color: var(--fg);
+  border-style: solid;
+  border-color: transparent;
+  background: transparent;
+}
+/* Keep the image out of the line box height so the mirror wraps and scrolls
+   exactly like the field, even when the field line is tighter than 1.2em. */
+.emoji-mirror img.noto-3d {
+  vertical-align: -.22em;
+  margin-top: -.5em;
+  margin-bottom: 0;
+}
+
 /* Keep browser and password-manager buttons out of our text fields. */
 input::-webkit-contacts-auto-fill-button,
 input::-webkit-credentials-auto-fill-button,
@@ -522,38 +554,58 @@ input::-ms-clear {
 
 .tabbar {
   position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: calc(12px + var(--safe-b));
+  left: 14px;
+  right: 14px;
+  bottom: calc(4px + var(--safe-b));
   z-index: 20;
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 3px;
-  height: 60px;
-  padding: 5px;
+  height: 46px;
+  padding: 2px;
   background: var(--nav);
+  background: color-mix(in srgb, var(--nav) 94%, transparent);
   border: 1px solid var(--line);
   border-radius: 999px;
+  transition: transform 220ms var(--ease);
+}
+
+/* One pill travels between tabs on the compositor. */
+/* The 5px inset is 3px inside the tab cell after the bar border and padding. */
+.tab-pill {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 0;
+  width: 52px;
+  border-radius: 999px;
+  background: var(--hover);
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+  pointer-events: none;
+  transform: translate3d(0, 0, 0);
+}
+.tabbar.pill-ready .tab-pill { transition: transform 280ms var(--ease); }
+
+/* Sit above the photo zoom overlay, then leave the frame completely. */
+.tabbar.zoomed { z-index: 101; }
+.tabbar.away {
+  transform: translate3d(0, calc(100% + var(--safe-b) + 14px), 0);
+  pointer-events: none;
 }
 
 .tab {
   position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
   border-radius: 999px;
   color: var(--muted);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: .02em;
-  transition: background-color .16s var(--ease), color .16s var(--ease);
+  transition: color .16s var(--ease);
 }
 
 .tab .i { width: 21px; height: 21px; stroke: currentColor; fill: none; }
-.tab[aria-current="page"] { color: var(--fg); background: var(--hover); }
-.tab:active { background-color: var(--hover); color: var(--fg); }
+.tab[aria-current="page"] { color: var(--fg); }
+.tab:active { color: var(--fg); }
 
 .tab-ic { position: relative; display: inline-flex; }
 .tab-dot {
@@ -563,23 +615,25 @@ input::-ms-clear {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--fg);
+  background: currentColor;
   transform: translate(-50%, -50%);
 }
 
+/* The compose action fills a tab cell and uses the same pill shape. */
 .compose-tab {
-  justify-self: center;
-  align-self: center;
-  width: 42px;
-  height: 42px;
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  background: var(--surface-2);
-  color: var(--fg);
-  transition: background-color .12s var(--ease), border-color .12s var(--ease), color .12s var(--ease);
+  color: var(--muted);
 }
-.compose-tab .i { width: 20px; height: 20px; }
-.compose-tab:active { background: var(--hover); }
+.compose-tab::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color .16s var(--ease);
+}
+.compose-tab:active::before { background: var(--hover); background: color-mix(in srgb, var(--fg) 9%, transparent); }
+.compose-tab > span { position: relative; z-index: 1; }
+.compose-tab .i { width: 25px; height: 25px; }
 
 /* ---------------------------------------------------------------- avatars */
 
@@ -820,12 +874,14 @@ input::-ms-clear {
   background: var(--surface-2);
 }
 
+/* A carousel frame is square. The rounded .carousel around it owns the only
+   corners, so two photos never show a rounded seam while they drag. */
 .photo-frame {
   position: relative;
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border-radius: var(--r);
+  border-radius: 0;
   background: var(--surface-2);
 }
 
@@ -868,7 +924,6 @@ input::-ms-clear {
 .photo-single img,
 .photo-frame img,
 .crop-stage img,
-.photo-thumb img,
 .film-thumb img,
 .photo-zoom-stage img {
   position: absolute;
@@ -882,7 +937,7 @@ input::-ms-clear {
   opacity: 0;
   transition: opacity .2s ease-out;
 }
-.crop-stage img, .photo-thumb img, .film-thumb img, .photo-zoom-stage img { opacity: 1; }
+.crop-stage img, .film-thumb img, .photo-zoom-stage img { opacity: 1; }
 .photo-single img.ld,
 .photo-frame img.ld { opacity: 1; }
 
@@ -951,42 +1006,69 @@ input::-ms-clear {
 }
 
 .carousel-dots {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  margin-top: 7px;
+  height: 18px;
+  margin-top: 6px;
   padding: 0;
 }
 
 .cdot {
+  position: relative;
+  flex: 0 0 18px;
   width: 18px;
   height: 18px;
-  display: grid;
-  place-items: center;
   border-radius: 50%;
 }
-.cdot::after {
+.cdot::before {
   content: "";
-  width: 6px;
-  height: 6px;
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--fg) 34%, transparent);
-  transition: transform .12s var(--ease), background-color .12s var(--ease);
+  background: var(--fg);
+  opacity: .26;
+  transition: opacity .16s var(--ease);
 }
-.cdot.on::after { transform: scale(1.17); background: var(--fg); }
-.cdot:active::after { background: var(--fg); }
+/* One capsule travels across the dot row instead of a per-dot crossfade, so
+   the indicator is a single compositor transform. Drag progress writes a
+   fractional offset, so the pill follows the finger and settles with ease. */
+.carousel-dots::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 6px;
+  margin: -3px 0 0 -6px;
+  border-radius: 999px;
+  background: var(--fg);
+  transform: translate3d(calc(var(--o, 0) * 18px), 0, 0);
+  transition: transform var(--dot-t, 380ms) var(--ease-pager);
+  pointer-events: none;
+}
+.carousel-dots.dragging::after { transition: none; }
 
 /* ---------------------------------------------------------------- explore */
 
+/* The search field floats with the same margin on every side. The wrapper
+   only holds the sticky position, so content stays tappable around it. */
 .searchbar {
   position: sticky;
   top: 0;
   z-index: 5;
-  padding: calc(var(--safe-t) + var(--gutter) / 2) calc(var(--gutter) / 2);
-  background: var(--bg);
-  border-bottom: 1px solid var(--line);
+  padding: calc(var(--safe-t) + var(--gutter)) var(--gutter) var(--gutter);
+  pointer-events: none;
+  transition: transform 220ms var(--ease);
 }
+.searchbar.zoomed { z-index: 101; }
+.searchbar.away { transform: translate3d(0, calc(-100% - 8px), 0); }
+.searchbar .search,
+.searchbar .search-clear { pointer-events: auto; }
 
 .search {
   height: 40px;
@@ -997,8 +1079,9 @@ input::-ms-clear {
 
 .search-ic {
   position: absolute;
-  left: calc(var(--gutter) / 2 + 12px);
+  left: calc(var(--gutter) + 12px);
   top: 50%;
+  z-index: 2;
   transform: translateY(-50%);
   color: var(--muted);
   pointer-events: none;
@@ -1007,8 +1090,9 @@ input::-ms-clear {
 
 .search-clear {
   position: absolute;
+  z-index: 2;
   top: 50%;
-  right: calc(var(--gutter) / 2 + 4px);
+  right: calc(var(--gutter) + 4px);
   width: 30px;
   height: 30px;
   display: none;
@@ -1018,7 +1102,8 @@ input::-ms-clear {
   transform: translateY(-50%);
   transition: background-color .12s var(--ease), color .12s var(--ease);
 }
-.search:not(:placeholder-shown) ~ .search-clear { display: grid; }
+.search:not(:placeholder-shown) ~ .search-clear,
+.emoji-field:has(> .search:not(:placeholder-shown)) ~ .search-clear { display: grid; }
 .search-clear .i { width: 16px; height: 16px; }
 .search-clear:active { background: var(--hover); color: var(--fg); }
 
@@ -1108,11 +1193,17 @@ input::-ms-clear {
 .suggest-follow { flex: none; height: 32px; padding: 0 10px; font-size: 12.5px; }
 .suggest-follow .i { width: 14px; height: 14px; }
 
-.people-note { padding: 16px var(--gutter) 6px; color: var(--muted); font-size: 13px; }
-
-.people-search { position: relative; padding: 6px var(--gutter) 12px; }
-.people-search .field { height: 40px; }
-.people-search .search-ic { left: calc(var(--gutter) + 12px); top: calc(50% - 3px); }
+/* The people search floats under the layer header and sticks while the
+   list scrolls, with the same margin on every side. */
+.people-search {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: var(--gutter);
+  pointer-events: none;
+}
+.people-search .field { height: 40px; pointer-events: auto; }
+.people-search .search-ic { left: calc(var(--gutter) + 12px); top: 50%; }
 
 .mutuals { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 var(--gutter) 2px; }
 
@@ -1211,30 +1302,129 @@ input::-ms-clear {
   line-height: 1;
 }
 
+.layer.thread {
+  background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--fg) 7%, transparent) 1px, transparent 1.2px);
+  background-size: 18px 18px;
+}
 .layer.thread .msgs {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 2px;
   overflow-y: auto;
   overflow-anchor: none;
   overscroll-behavior: contain;
-  padding: 14px 14px 10px;
+  padding: 14px var(--gutter) 10px;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
 }
 
-.msg-wrap {
+.msgs-end { flex: none; height: 36px; }
+.msgs-track {
+  flex: none;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  max-width: 82%;
+  min-height: 100%;
+  overflow: hidden;
+}
+.msgs-move {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  gap: 2px;
+  contain: paint;
+}
+.msg-day {
+  align-self: center;
+  margin: 14px 0 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .01em;
+}
+.msg-day:first-child { margin-top: 4px; }
+
+.msg-row {
+  position: relative;
+  display: flex;
+  justify-content: flex-start;
+  max-width: 100%;
+}
+.msg-row.me { justify-content: flex-end; }
+.msg-row.first { margin-top: 10px; }
+.msg-day + .msg-row { margin-top: 4px; }
+.msgs-move > .msg-row:first-child { margin-top: 0; }
+.msg-row.enter {
+  transform-origin: left bottom;
+  animation: msgIn 260ms var(--ease) both;
+}
+/* A sent bubble lifts out of the composer instead of popping in. */
+.msg-row.send-in {
+  transform-origin: right bottom;
+  animation: msgSend 280ms var(--ease) both;
+}
+.msg-row.out {
+  opacity: 0;
+  transform: translate3d(0, 4px, 0);
+  transition: opacity 140ms var(--ease), transform 140ms var(--ease);
+}
+@keyframes msgIn {
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes msgSend {
+  from { opacity: .15; transform: translate3d(0, 36px, 0) scale(.9); }
+  55% { opacity: 1; }
+  to { opacity: 1; transform: none; }
 }
 
-.msg-wrap.me { align-self: flex-end; align-items: flex-end; }
+.msg-row.emoji-row {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+.msg-row.emoji-row.me { align-items: flex-end; }
+/* Emoji-only messages have no bubble. The glyphs step down in size. */
+.msg.emoji {
+  max-width: 78%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: 30px;
+  line-height: 1.2;
+  letter-spacing: .02em;
+  text-align: left;
+  text-wrap: wrap;
+}
+.msg-row.me .msg.emoji {
+  background: transparent;
+  border: 0;
+  color: var(--fg);
+  text-align: right;
+}
+.msg.emoji-1 { font-size: 54px; }
+.msg.emoji-2 { font-size: 46px; }
+.msg.emoji-3 { font-size: 40px; }
+.msg.emoji-4 { font-size: 34px; }
+
+img.noto-3d {
+  display: inline-block;
+  width: 1.2em;
+  height: 1.2em;
+  max-width: none;
+  vertical-align: -.22em;
+  object-fit: contain;
+  color: transparent;
+}
 
 .msg {
-  padding: 9px 12px;
+  position: relative;
+  z-index: 1;
+  max-width: 78%;
+  padding: 9px 13px;
   border: 1px solid var(--line);
   border-radius: var(--r);
   background: var(--surface);
@@ -1242,29 +1432,124 @@ input::-ms-clear {
   line-height: 1.42;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
+  touch-action: pan-y;
+}
+.msg-row.me .msg { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+.msg-row[data-mid]:not(.me):not(.first) .msg { border-top-left-radius: calc(var(--r) * .55); }
+.msg-row[data-mid]:not(.me):not(.last) .msg { border-bottom-left-radius: calc(var(--r) * .55); }
+.msg-row[data-mid].me:not(.first) .msg { border-top-right-radius: calc(var(--r) * .55); }
+.msg-row[data-mid].me:not(.last) .msg { border-bottom-right-radius: calc(var(--r) * .55); }
+.msg-time {
+  display: inline;
+  margin-left: 6px;
+  color: inherit;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  letter-spacing: .01em;
+  line-height: 1;
+  opacity: .58;
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+}
+/* An emoji-only message has no pill, so the time gets a small chip below. */
+.msg-time.emoji-time {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.2;
+  opacity: 1;
+}
+.msg-row.me .msg-time.emoji-time {
+  border-color: transparent;
+  background: var(--fg);
+  background: color-mix(in srgb, var(--fg) 88%, transparent);
+  color: var(--bg);
 }
 
-.msg.me { background: var(--fg); border-color: var(--fg); color: var(--bg); }
-.msg-wrap time { padding: 0 2px; color: var(--muted); font-size: 10.5px; }
-
-.typing { display: flex; gap: 4px; align-self: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
-.typing i { width: 4px; height: 4px; border-radius: 50%; background: var(--muted); animation: blink 1s infinite; }
-.typing i:nth-child(2) { animation-delay: .15s; }
-.typing i:nth-child(3) { animation-delay: .3s; }
+.typing-row { justify-content: flex-start; }
+.typing-row .msg {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  border-radius: var(--r);
+  padding: 11px 14px;
+}
+.typing-dots { display: flex; gap: 4px; }
+.typing-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: blink 1s infinite;
+}
+.typing-dots i:nth-child(2) { animation-delay: .15s; }
+.typing-dots i:nth-child(3) { animation-delay: .3s; }
 
 @keyframes blink { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
+
+.chat-jump {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  z-index: 12;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--fg);
+  opacity: 0;
+  transform: translate(-50%, 6px);
+  pointer-events: none;
+  transition: opacity .16s var(--ease), transform .16s var(--ease);
+}
+.chat-jump.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.chat-jump .i { width: 18px; height: 18px; }
+
+.thread-main {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.thread-main .msgs { flex: 1; min-height: 0; }
 
 .composer {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: none;
-  padding: calc(var(--gutter) / 2) calc(var(--gutter) / 2) calc(var(--gutter) / 2 + var(--safe-b));
-  border-top: 1px solid var(--line);
-  background: var(--bg);
+  /* Floating, with the same margin on every side. */
+  padding: var(--gutter);
+  padding-bottom: calc(var(--gutter) + var(--safe-b));
+  background: transparent;
 }
 
 .composer .field { flex: 1; height: 42px; }
+.composer .emoji-field { flex: 1; }
+.composer .composer-input {
+  flex: 1;
+  height: 42px;
+  min-height: 42px;
+  max-height: 132px;
+  padding: 10px 12px;
+  line-height: 20px;
+  resize: none;
+  overflow-y: hidden;
+}
 
 .send {
   width: 42px;
@@ -1275,10 +1560,11 @@ input::-ms-clear {
   border-radius: var(--r);
   background: var(--fg);
   color: var(--bg);
-  transition: opacity .12s var(--ease);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bg) 16%, transparent);
+  transition: opacity .12s var(--ease), transform .12s var(--ease);
 }
-.send:active { opacity: .85; }
-.send .i { width: 18px; height: 18px; }
+.send:active { opacity: .85; transform: scale(.94); }
+.send .i { width: 20px; height: 20px; }
 
 /* ---------------------------------------------------------------- profile */
 
@@ -1575,6 +1861,13 @@ html.custom-scroll .view { scrollbar-gutter: auto; }
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
+.detail-track { overflow: hidden; }
+.detail-move { contain: paint; }
+.detail-layer .layer-body {
+  padding-bottom: 56px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
 
 .layer-threadname { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
 .layer-threadname .name { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1737,9 +2030,13 @@ html.custom-scroll .view { scrollbar-gutter: auto; }
 .thread-branch {
   margin-left: calc(var(--gutter) + 14px);
   padding-left: 24px;
-  animation: threadIn 180ms var(--ease) both;
 }
-.thread-branch.closing { animation: threadOut 160ms var(--ease) both; }
+.thread-branch.enter { animation: threadIn 280ms var(--ease) both; }
+.thread-branch.leaving { opacity: 0; transition: opacity 200ms var(--ease); }
+@keyframes threadIn {
+  from { opacity: 0; transform: translate3d(0, -4px, 0); }
+  to { opacity: 1; transform: none; }
+}
 .thread-body .reply {
   padding: 10px var(--gutter) 10px 0;
   border-bottom: 0;
@@ -1766,12 +2063,11 @@ html.custom-scroll .view { scrollbar-gutter: auto; }
   margin-left: calc(var(--gutter) + 38px);
   margin-bottom: 4px;
 }
-@keyframes threadIn {
-  from { opacity: 0; transform: translate3d(0, -4px, 0); }
+/* A new comment rises into place; it sits at the end, so the list never shifts. */
+.reply.fresh { animation: replyIn 240ms var(--ease) both; }
+@keyframes replyIn {
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
   to { opacity: 1; transform: none; }
-}
-@keyframes threadOut {
-  to { opacity: 0; transform: translate3d(0, -4px, 0); }
 }
 
 .reply-main { flex: 1; min-width: 0; }
@@ -1821,11 +2117,13 @@ html.custom-scroll .view { scrollbar-gutter: auto; }
   align-items: center;
   column-gap: 8px;
   flex: none;
-  padding: calc(var(--gutter) / 2) calc(var(--gutter) / 2) calc(var(--gutter) / 2 + var(--safe-b));
-  border-top: 1px solid var(--line);
-  background: var(--bg);
+  /* Floating like the search field, with the same margin on every side. */
+  padding: var(--gutter);
+  padding-bottom: calc(var(--gutter) + var(--safe-b));
+  background: transparent;
 }
 .replybar .field { grid-area: field; height: 42px; min-width: 0; }
+.replybar .emoji-field { grid-area: field; }
 .replybar .send { grid-area: send; }
 .reply-target-wrap {
   grid-area: target;
@@ -1876,63 +2174,123 @@ html.custom-scroll .view { scrollbar-gutter: auto; }
 
 /* ---------------------------------------------------------------- compose */
 
-.compose-note { color: var(--muted); font-size: 12px; }
+.layer.compose-layer {
+  transform: translate3d(0, 18px, 0);
+  opacity: 0;
+  transition: transform var(--t-layer) var(--ease), opacity var(--t-mid) var(--ease);
+}
+.layer.compose-layer.open { transform: none; opacity: 1; }
 
+.compose-body {
+  display: block;
+  padding: 0;
+  overflow-x: hidden;
+  touch-action: pan-y;
+}
+
+/* The editor is a real post; the base .post gives the same padding and
+   header, text, media, tags, and action rhythm as the feed. */
 .compose-area {
   display: block;
   width: 100%;
-  min-height: 170px;
+  min-height: 1.5em;
+  margin-top: 10px;
   padding: 0;
   border: 0;
+  border-radius: 0;
   background: none;
   color: var(--fg);
   font: inherit;
-  font-size: 18px;
+  font-size: 16px;
   line-height: 1.5;
   outline: none;
   resize: none;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .compose-area::placeholder { color: color-mix(in srgb, var(--muted) 72%, transparent); }
 
-.photo-remove {
+/* The add frame is a real media frame at the post ratio. The whole surface
+   is the button; it is gone once five photos exist. */
+.media-add {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border: 0;
+  border-radius: inherit;
+  background-color: var(--surface);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--line);
+  touch-action: pan-y;
+  cursor: pointer;
+  transition: background-color .12s var(--ease);
+}
+/* A quiet dot field fades out behind the mark, so the middle stays calm and
+   the surface still reads as a tappable target. */
+.media-add::before {
+  content: "";
   position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 26px;
-  height: 26px;
+  inset: 0;
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--fg) 16%, transparent) 1px, transparent 1.4px);
+  background-size: 16px 16px;
+  background-position: center;
+  opacity: .5;
+  -webkit-mask-image: radial-gradient(circle at center, transparent 0 46px, #000 150px);
+  mask-image: radial-gradient(circle at center, transparent 0 46px, #000 150px);
+  pointer-events: none;
+}
+.photo-add-art,
+.photo-add-label { position: relative; z-index: 1; }
+.photo-add-art {
+  --add-mark: clamp(84px, 30vw, 128px);
   display: grid;
   place-items: center;
-  border-radius: 50%;
-  background: var(--fg);
-  color: var(--bg);
+  width: var(--add-mark);
+  height: var(--add-mark);
+  opacity: .5;
   transition: opacity .12s var(--ease);
 }
-.photo-remove .i { width: 14px; height: 14px; }
-.photo-remove:active { opacity: .7; }
-
-.tagedit {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 0;
+.photo-add-art > .i { width: 100%; height: 100%; stroke-width: 1.2; }
+.photo-add-label {
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: .01em;
+  opacity: .9;
+  transition: color .12s var(--ease), opacity .12s var(--ease);
 }
-.tagchips { display: contents; }
+.media-add:active { background-color: var(--surface-2); }
+.media-add:active .photo-add-art { opacity: .7; }
+.media-add:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
+@media (any-hover: hover) {
+  .media-add:hover { background-color: var(--surface-2); }
+  .media-add:hover .photo-add-art { opacity: .72; }
+  .media-add:hover .photo-add-label { color: var(--fg); }
+}
 
+.compose-tag { align-items: center; }
+.tagchips { display: contents; }
 .tagchip {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  height: 28px;
-  padding: 0 4px 0 9px;
+  gap: 1px;
+  height: 26px;
+  padding: 0 3px 0 8px;
   border: 1px solid var(--line);
   border-radius: var(--r);
+  color: var(--muted);
   font-size: 12.5px;
   font-weight: 600;
 }
 .tagchip button {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -1940,17 +2298,16 @@ html.custom-scroll .view { scrollbar-gutter: auto; }
   transition: background-color .12s var(--ease), color .12s var(--ease);
 }
 .tagchip button:active { background: var(--hover); color: var(--fg); }
-.tagchip button .i { width: 12px; height: 12px; }
-
+.tagchip button .i { width: 11px; height: 11px; }
 .taginput {
   flex: 1;
-  min-width: 132px;
-  height: 28px;
+  min-width: 84px;
+  height: 26px;
   padding: 0;
   border: 0;
   background: none;
   color: var(--fg);
-  font-size: 13.5px;
+  font-size: 12.5px;
   outline: none;
 }
 .taginput::placeholder { color: color-mix(in srgb, var(--muted) 72%, transparent); }
@@ -1958,161 +2315,16 @@ html.custom-scroll .view { scrollbar-gutter: auto; }
 .ratio-seg { margin: 0; }
 .ratio-seg button { font-size: 12px; padding: 0 4px; }
 
-.preview-empty {
-  padding: 22px 0;
-  color: var(--muted);
-  font-size: 13.5px;
-  text-align: center;
-}
-.post-preview .media { margin-top: 10px; }
-.post-preview .post-tags { margin-top: 10px; }
-
-.compose-foot .icon-btn[disabled] { opacity: .3; pointer-events: none; }
-
-/* ---------------------------------------------------------------- compose v2 */
-
-.layer.compose-layer {
-  transform: translate3d(0, 18px, 0);
-  opacity: 0;
-  transition: transform var(--t-layer) var(--ease), opacity var(--t-mid) var(--ease);
-}
-.layer.compose-layer.open { transform: none; opacity: 1; }
-.ratio-chip {
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  color: var(--muted);
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: .02em;
-  transition: color .12s var(--ease), border-color .12s var(--ease), background-color .12s var(--ease);
-}
-.ratio-chip:active { background: var(--hover); color: var(--fg); }
-.ratio-chip:disabled { opacity: .35; pointer-events: none; }
-
-.photo-tile {
-  position: relative;
-  flex: none;
-  width: 88px;
-  height: 88px;
-}
-.photo-thumb {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  background: var(--surface-2);
-}
-.photo-thumb img { width: 100%; height: 100%; }
-.photo-index {
-  position: absolute;
-  left: 5px;
-  bottom: 5px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  display: grid;
-  place-items: center;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  color: var(--fg);
-  font-size: 10px;
-  font-weight: 700;
-}
-.photo-tile .photo-remove {
-  top: -6px;
-  right: -6px;
-  width: 22px;
-  height: 22px;
-  border: 1px solid var(--bg);
-}
-.photo-tile .photo-remove .i { width: 12px; height: 12px; }
-.photo-add-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  border: 1px dashed var(--line);
-  border-radius: var(--r);
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  transition: background-color .12s var(--ease), color .12s var(--ease);
-}
-.photo-add-tile .i { width: 20px; height: 20px; }
-.photo-add-tile:active { background: var(--hover); color: var(--fg); }
-
-/* ---------------------------------------------------------------- compose v3 */
-
-.compose-body {
-  display: block;
-  padding: 0;
-}
-.compose-edit, .compose-side {
-  display: flex;
-  flex-direction: column;
-}
-.compose-section {
-  padding: var(--gutter);
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-}
-.compose-tools {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-.photo-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-.photo-grid .photo-tile,
-.photo-grid .photo-add-tile {
-  width: auto;
-  height: auto;
-  aspect-ratio: 1;
-}
-.photo-grid .photo-thumb { height: 100%; }
-@media (min-width: 600px) {
-  .photo-grid { grid-template-columns: repeat(4, 1fr); }
-}
-@media (min-width: 900px) {
-  .photo-grid { grid-template-columns: repeat(5, 1fr); }
-}
-.preview-section {
-  padding: 0;
-  background: transparent;
-  border-bottom: 0;
-}
-.post-preview {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  overflow: visible;
-}
-.post-preview .post { border-bottom: 0; }
-.post-preview .post-h,
-.post-preview .post-tags,
-.post-preview .acts { pointer-events: none; }
 .compose-foot {
   display: flex;
   align-items: center;
   gap: 10px;
   flex: none;
-  padding: calc(var(--gutter) / 2) calc(var(--gutter) / 2) calc(var(--gutter) / 2 + var(--safe-b));
-  border-top: 1px solid var(--line);
+  width: 100%;
+  padding: var(--gutter);
+  padding-bottom: calc(var(--gutter) + var(--safe-b));
   background: var(--bg);
+  border-top: 1px solid var(--line);
 }
 .compose-foot .spacer { flex: 1; }
 .compose-foot .count {
@@ -2120,16 +2332,105 @@ html.custom-scroll .view { scrollbar-gutter: auto; }
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.compose-foot .compose-discard {
+.compose-discard {
   height: 42px;
   margin: 0;
-  padding: 0 14px;
+  padding: 0 16px;
   font-size: 13.5px;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  color: var(--fg);
 }
+.compose-discard[disabled] { opacity: .55; }
+.compose-edit {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  color: var(--fg);
+}
+.compose-edit .i { width: 18px; height: 18px; }
 .compose-submit {
   min-width: 96px;
   height: 42px;
 }
+.compose-static { cursor: default; pointer-events: none; }
+.compose-static .act { cursor: default; }
+
+
+/* ---------------------------------------------------------------- photo edit layer */
+
+/* The post photo editor starts on the tapped frame and fades its chrome in.
+   The stage is the only moving part; the rest of the layer fades. */
+.layer.photo-edit-layer,
+.layer.photo-edit-layer.open {
+  background: transparent;
+  transform: none;
+  opacity: 1;
+  transition: none;
+  will-change: auto;
+}
+.photo-edit-layer .crop-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: var(--bg);
+  opacity: 0;
+  transition: opacity var(--t-veil) var(--ease);
+}
+.photo-edit-layer.open .crop-veil { opacity: 1; }
+.photo-edit-layer .layer-h,
+.photo-edit-layer .crop-body { position: relative; z-index: 1; }
+.photo-edit-layer .layer-h,
+.photo-edit-layer .crop-bottom {
+  opacity: 0;
+  transition: opacity var(--t-mid) var(--ease);
+}
+.photo-edit-layer.open .layer-h,
+.photo-edit-layer.open .crop-bottom { opacity: 1; }
+.photo-edit-layer.closing .crop-veil,
+.photo-edit-layer.closing .layer-h,
+.photo-edit-layer.closing .crop-bottom { opacity: 0; }
+.photo-edit-layer .crop-stage-wrap { background: transparent; }
+.photo-edit-layer .crop-stage {
+  transform-origin: center;
+  border-radius: var(--sr, var(--r));
+  background: transparent;
+  transition: transform var(--t-layer) var(--ease), opacity var(--t-mid) var(--ease);
+}
+.compose-foot.compose-foot-clone {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+@media (min-width: 600px) and (max-width: 899px) {
+  .compose-foot-clone {
+    left: calc(50% - 280px);
+    right: calc(50% - 280px);
+  }
+}
+.photo-edit-layer.closing .crop-stage { will-change: transform, opacity; }
+.zoom-chrome {
+  position: fixed;
+  z-index: 101;
+  pointer-events: none;
+  background: var(--bg);
+}
+.crop-morph {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity .16s var(--ease);
+}
+.crop-morph.leaving { opacity: 0; }
 
 /* ---------------------------------------------------------------- crop editor */
 
@@ -2199,11 +2500,54 @@ html.custom-scroll .view { scrollbar-gutter: auto; }
   border-radius: var(--r);
   background: var(--surface-2);
   opacity: .55;
+  transition: transform .16s var(--ease), opacity .12s var(--ease), border-color .12s var(--ease);
+  touch-action: pan-y;
 }
 .film-thumb.on { opacity: 1; border-color: var(--fg); }
+.film-thumb.dragging {
+  z-index: 2;
+  opacity: 1;
+  border-color: var(--fg);
+  transition: none;
+  will-change: transform;
+  cursor: grabbing;
+}
+.crop-film.reordering { cursor: grabbing; }
+.film-thumb { cursor: grab; }
 .film-thumb img { width: 100%; height: 100%; }
 .crop-ratio { margin: 0; }
 .crop-ratio button { height: 46px; font-size: 12.5px; }
+.crop-zoom-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 50px;
+  padding-inline: 0;
+}
+.crop-zoom-btn {
+  flex: none;
+  width: 50px;
+  height: 50px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+  color: var(--muted);
+}
+.crop-zoom-btn .i { width: 20px; height: 20px; }
+.crop-zoom-btn:disabled { opacity: .35; pointer-events: none; }
+.crop-zoom-btn:active { background: var(--hover); color: var(--fg); }
+.photo-edit-layer .crop-zoom {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  --thumb: 50px;
+  --thumb-half: 25px;
+}
+.photo-edit-layer .crop-zoom::-webkit-slider-runnable-track { height: 50px; }
+.photo-edit-layer .crop-zoom::-moz-range-track { height: 50px; }
+
 .crop-zoom {
   --thumb: 30px;
   --thumb-half: 15px;
@@ -2576,19 +2920,17 @@ html.custom-scroll .view { scrollbar-gutter: auto; }
   .seg button.on:hover { background: color-mix(in srgb, var(--fg) 92%, var(--bg)); color: var(--bg); }
   .mutual:hover { background: var(--hover); border-color: var(--line-2); }
   .comment-item:hover { background: color-mix(in srgb, var(--hover) 55%, transparent); }
-  .cdot:hover::after { background: var(--fg); }
+  .cdot:hover::before { opacity: .5; }
   .scroll-indicator:hover .scroll-thumb { background: color-mix(in srgb, var(--fg) 46%, transparent); }
-  .photo-remove:hover { opacity: .85; }
   .tagchip button:hover { color: var(--fg); background: var(--hover); }
-  .ratio-chip:hover { color: var(--fg); border-color: var(--fg); }
-  .photo-add-tile:hover { background: var(--hover); color: var(--fg); }
   .act:hover { color: var(--fg); }
   .reply-act:hover { color: var(--fg); background: var(--hover); }
   .reply-cancel:hover { color: var(--fg); background: var(--hover); }
   .pname:hover { text-decoration: underline; text-underline-offset: 2px; }
   .send:hover { opacity: .9; }
   .chat-row:hover { background: var(--hover); }
-  .compose-tab:hover { border-color: var(--line-2); }
+  .compose-tab:hover::before { background: var(--hover); background: color-mix(in srgb, var(--fg) 9%, transparent); }
+  .tab:hover { color: var(--fg); }
   .btn.side-compose:hover { opacity: 1; background: color-mix(in srgb, var(--fg) 86%, var(--bg)); }
 }
 
@@ -2599,7 +2941,9 @@ html.typing .composer { scroll-padding-bottom: 12px; }
 
 .layer-body, .msgs, .view { scroll-padding-bottom: 16px; }
 
-/* Mobile composer keyboard integration. */
+/* Mobile composer keyboard integration. The bar is moved with an inline
+   transform on iOS, where the keyboard covers the layout viewport, and stays
+   put on Android, where the keyboard resizes it. */
 @media (max-width: 899px) {
   .replybar,
   .composer,
@@ -2609,49 +2953,34 @@ html.typing .composer { scroll-padding-bottom: 12px; }
     right: 0;
     bottom: 0;
     z-index: 45;
-    padding: 8px 8px max(12px, env(safe-area-inset-bottom, 0px));
-    transform: translate3d(0, calc(-1 * var(--keyboard-height)), 0);
-    transition: transform .2s var(--ease);
   }
-  /* Android Material keyboard curves: emphasized decelerate on the way up,
-     accelerate on the way down. */
-  html.android.kb-open .replybar,
-  html.android.kb-open .composer,
-  html.android.kb-open .compose-foot {
-    transition: transform 290ms cubic-bezier(.2, 0, 0, 1);
-  }
-  html.android:not(.kb-open) .replybar,
-  html.android:not(.kb-open) .composer,
-  html.android:not(.kb-open) .compose-foot {
-    transition: transform 200ms cubic-bezier(.3, .3, .2, 1);
-  }
-  html.typing .replybar,
-  html.typing .composer,
-  html.typing .compose-foot { will-change: transform; }
-  .replybar::after,
-  .composer::after,
-  .compose-foot::after {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 100%;
-    height: var(--keyboard-extra, 0px);
-    background: var(--bg);
-    pointer-events: none;
-  }
-  html.kb-moving .replybar,
-  html.kb-moving .composer,
-  html.kb-moving .compose-foot { will-change: transform; }
+  /* The keyboard covers the home indicator, so drop the safe-area gap. */
+  html.kb-open .replybar,
+  html.kb-open .composer,
+  html.kb-open .compose-foot { padding-bottom: var(--gutter); }
   .detail-layer .layer-body,
   .layer.thread .msgs,
   .compose-layer .compose-body {
-    padding-bottom: calc(var(--composer-height, 62px) + var(--keyboard-px));
-    scroll-padding-bottom: calc(var(--composer-height, 62px) + var(--keyboard-px));
+    padding-bottom: var(--composer-height, 62px);
+    scroll-padding-bottom: var(--composer-height, 62px);
   }
   .view {
-    padding-bottom: calc(100px + var(--safe-b) + var(--keyboard-px));
+    padding-bottom: calc(100px + var(--safe-b));
   }
+}
+
+@media (max-width: 899px) {
+  /* The chat composer and the comment bar are normal flex rows, never overlays. */
+  .layer.thread .composer,
+  .replybar {
+    position: static;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    z-index: auto;
+  }
+  .layer.thread .msgs { padding-bottom: 10px; scroll-padding-bottom: 10px; }
+  .detail-layer .layer-body { padding-bottom: 56px; scroll-padding-bottom: 16px; }
 }
 
 @media (min-width: 600px) and (max-width: 899px) {
@@ -2725,7 +3054,7 @@ html.typing .composer { scroll-padding-bottom: 12px; }
   .post > .media .carousel { border-radius: 0; }
   .grid { padding-inline: 0; gap: 3px; }
   .grid button { border-radius: 0; }
-  .carousel-dots { margin-top: 8px; }
+  .carousel-dots { margin-top: 7px; }
 }
 
 @media (max-width: 599px) {

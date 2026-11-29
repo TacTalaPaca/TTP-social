@@ -1,5 +1,5 @@
 // Koinara service worker. Cache the whole demo for offline use.
-const CACHE = 'koinara-1.13';
+const CACHE = 'koinara-1.14';
 
 const CORE = [
   './',
