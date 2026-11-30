@@ -4,7 +4,7 @@ This file is the source of truth for work on Koinara. Read it before changing co
 
 ## Product
 
-Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The product name is Koinara in text. Paths, files and commands stay lowercase. It is a single-page app with four tabs: Feed, Explore, Chat, and Profile. It has no backend, no account system, and no network dependency after the first load.
+Koinara is a fast, text-first social demo by TacTalaPaca. The product name is Koinara in text. Paths, files and commands stay lowercase. It is a single-page app with four tabs: Feed, Explore, Chat, and Profile. It has no account system. The shell, posts, comments, chats, and photos live on the device and work offline. GIF search is the only remote feature, and it calls KLIPY directly from the browser.
 
 ## Non-negotiable platform rules
 
@@ -12,9 +12,9 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 - Do not load runtime code, fonts, icons, or styles from a CDN.
 - The app must work from `file://` as well as over HTTP.
 - Load scripts as classic scripts with `defer`. Do not convert the app to ES modules. Keep only the theme and platform class bootstraps inline in the head, so the first paint has the right theme and safe-area class.
-- Keep the app usable offline. The service worker caches the shell and images.
+- Keep the app usable offline. The service worker caches the shell and images. GIF search needs a connection; the rest of the app still works.
 - Keep the demo local. Any credentials work. Data lives on the device.
-- Do not add a server, database, analytics, tracking, or remote API.
+- Do not add a general app backend, database, analytics, or tracking. The only remote service is the KLIPY GIF API, called directly from the browser.
 
 ## Performance
 
@@ -80,7 +80,7 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 ## Navigation and layers
 
 - Layers open inside the middle column on desktop.
-- Chat, post, profile, people, settings, collections, compose, crop, and edit are layers.
+- Chat, post, profile, people, settings, collections, compose, crop, edit, and the GIF picker are layers.
 - Switching tabs closes layers and dismisses the keyboard before the page transition starts. Closing a layer while a field is focused does the same.
 - Back and Forward must work on every page and in every flow.
 - Use navigation snapshots. Each history entry stores tab, layer stack, scroll positions, search text, profile tab, and drafts.
@@ -154,7 +154,7 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 
 ## Comments
 
-- Comments live in `state.replies`, keyed by post id. A comment is text only.
+- Comments live in `state.replies`, keyed by post id. A comment is text, a GIF, or both.
 - Comments can be liked. Base like counts live on the reply; the current user's likes live in `state.likedReplies`.
 - A reply to another comment stores `parentId`. Replies are hidden by default and shown in batches of 10, with an expand or collapse control and a show more control. Indent replies once under the root, with a `Replying to @handle` line. Do not draw rails, tree lines, or connector lines.
 - Open, close, show more, delete, and sending a comment all animate. Grow or shrink the affected thread height over 320ms and fade the replies that appear or leave. Opening reveals the last reply with a 48px gap above the composer after the 280ms delay. Hiding centers the main comment immediately while the replies collapse. Keep 56px of bottom padding in the comment body so the last line clears the bottom fade. Never re-render comments with an instant jump.
@@ -173,7 +173,7 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 
 - Chat rows open a thread layer.
 - Unread conversations show a count pill at the end of the preview row. Show the exact count without a display cap.
-- The chat composer is a normal flex row at the bottom of the thread, never a fixed overlay. It sticks to the keyboard through the layout viewport, not through a transform.
+- The chat composer is a normal grid at the bottom of the thread, never a fixed overlay. It sticks to the keyboard through the layout viewport, not through a transform.
 - Enter sends. Escape blurs the field first, then closes the layer on the next press.
 - Sending keeps the composer focused. Tapping Send must not blur the textarea or dismiss the keyboard; prevent the button from taking focus and restore focus after the submit.
 - A sent bubble lifts out of the composer. A received bubble fades and lifts in. The typing row waits for the sent lift to finish, and the send handler scrolls once after the message and typing row are both in the list.
@@ -185,6 +185,20 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 - Writable fields cannot hold inline images, so each one gets a mirror layer behind it. The field keeps focus, caret, selection, and the keyboard with transparent text. The mirror paints the same value with the 3D images, copies the field font, padding, wrapping, and scroll, and sizes each image to the field's own emoji advance so the caret and line breaks match. Keep the mirror out of the observer and repaint on input, composition, resize, scroll, and programmatic value changes.
 - The latest arrow is 40px. It never takes focus from the composer, so it cannot dismiss the keyboard. Hiding it is instant and it stays hidden while its own track animation runs.
 - Photo zoom in a layer must not move the tab bar or search bar. Only the main feed owns that chrome.
+
+## GIFs
+
+- GIF search uses the KLIPY API directly from the browser. The app key is `KLIPY_KEY` in `scripts/app.js`. It is a public client key, so never describe it as secret.
+- The key travels in the request path. Restrict or rotate it in the KLIPY Partner Panel if that is available. Do not add a proxy, server, or build-time key injection without the owner's approval.
+- The picker opens from the comment reply bar and the chat composer. Selecting a GIF attaches it above the composer with a remove control; Send posts it with or without text. This is the same flow in both places.
+- The GIF button is a 42px square with the text `GIF`, not an icon. The picker has no title bar and no close icon: search sits at the top, and a full-width Cancel button sits at the bottom. Use the shared gutter on every side.
+- The grid is full-bleed square tiles with `object-fit: cover`, 3 per row on mobile and 4 at 600px and wider. Do not wrap each GIF in a padded card. Fade both edges of the scroll area with a mask, like the message list.
+- A GIF comment or message can be GIF-only. Show it without a bubble, with the time in a chip under the image. Text plus a GIF shows the GIF under the text bubble.
+- Load GIF media directly from the KLIPY URLs in the response. Never mirror, cache, re-host, or rewrite those URLs. Store only the URL, preview URL, dimensions, title, and slug in state.
+- The picker search placeholder must be `Search KLIPY`. Keep the small `Powered by KLIPY` credit.
+- Send `content_filter=high` and request gif, webp, and jpg formats. Preserve KLIPY result order and do not blend KLIPY results with another source.
+- Trending loads on open, search is debounced, and Load more paginates. If the key is missing, show `GIFs are not set up.` If the network is unavailable, show `GIFs need a connection.` Never use a spinner or skeleton.
+- KLIPY returns `Access-Control-Allow-Origin: *`, so the direct call works from Pages, localhost, and `file://`.
 
 ## Profile and Settings
 
@@ -215,7 +229,7 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 - On an Android back gesture with the keyboard open, close the keyboard first and keep the layer. The predictive back preview itself is platform-controlled.
 - Use one 520ms ease-in-out sine auto-scroll for every reveal. Do not use native smooth scrolling or a different curve anywhere. Coalesce repeated reveals so one layout pass cannot start two competing scroll animations. Clamp the reveal to the available space. Return to the previous position on close.
 - Keep the chat at the bottom when it was near the bottom before the keyboard opened. Pin when the thread opens or is sent to the bottom. Only a real user scroll changes the pin; timers and programmatic scrolls never do. Keep it through keyboard open and close, and clear it when the layer closes. If the thread was scrolled up, do not move it.
-- When the keyboard is open, the reply bar, chat composer, and compose footer sit directly above it. The chat composer and the comment reply bar are flex rows in their layers. The compose footer is a fixed overlay whose measured height is reserved with `--composer-height`, set synchronously when its layer mounts.
+- When the keyboard is open, the reply bar, chat composer, and compose footer sit directly above it. The chat composer and the comment reply bar are in-flow rows in their layers. The compose footer is a fixed overlay whose measured height is reserved with `--composer-height`, set synchronously when its layer mounts.
 - Remove the safe-area bottom padding while the keyboard is open.
 - Scroll the focused field into view inside its own scroll container.
 - Tab swipe switches on release when the horizontal distance passes a viewport relative threshold, or when a quick flick lands. Cancel on vertical movement or when a second finger lands. Do not follow the finger.
@@ -230,6 +244,7 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 - Media database: IndexedDB `koinara-media`, store `media`.
 - Persist the active tab, per-tab scroll, search text, profile tab, layer stack, drafts, and theme.
 - Keep uploaded avatar data URLs for fallback rendering.
+- A GIF in a reply or message stores the exact KLIPY media URL, a preview URL, its dimensions, title, and slug. Do not store KLIPY media blobs.
 - Seed content lives in `scripts/seed.js` as normalized rows with stable IDs and foreign keys. Do not put demo content in rendering code.
 - If a blob is missing, fall back to initials.
 - Never write state back after the user clears site data while the app is open.
@@ -286,7 +301,7 @@ Koinara is a fast, text-first, local-only social demo by TacTalaPaca. The produc
 
 - `index.html`: app shell, login, tabs, layers root, scroll indicator.
 - `app.css`: tokens, layout, components, motion, responsive rules.
-- `scripts/app.js`: state, rendering, gestures, history, compose, crop, keyboard.
+- `scripts/app.js`: state, rendering, gestures, history, compose, crop, GIF picker, keyboard.
 - `scripts/seed.js`: demo users, follows, posts, chats, replies.
 - `scripts/icons.js`: bundled Lucide subset.
 - `sw.js`: offline cache. Stays at the root because a service worker outside the root loses scope on static hosting.

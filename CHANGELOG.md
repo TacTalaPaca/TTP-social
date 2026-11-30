@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.15
+
+- Added KLIPY GIF search to comments and chat. The GIF picker opens as a bottom sheet from the reply bar and the chat composer, with trending on open, debounced search, Load more, and a safe-content filter.
+- The picker has no title bar or close icon. Search sits at the top, a full-width Cancel button sits at the bottom, and both edges of the grid fade as it scrolls. The GIF button is the text `GIF`, and the grid uses full-bleed square tiles.
+- Selecting a GIF attaches it above the composer with a remove control. Send posts it with text or on its own. The flow is the same in comments and chat.
+- GIF-only comments and messages have no bubble. The time sits in a small chip under the image. Text plus a GIF shows the GIF under the text bubble.
+- Added GIF rendering to comment threads, the My comments collection, chat threads, and the chat list preview.
+- Calls KLIPY directly from the browser with the app key in `scripts/app.js`. The key is a public client key, so restrict or rotate it in the KLIPY Partner Panel. GIF media loads directly from KLIPY.
+- The picker uses the required `Search KLIPY` placeholder and a small `Powered by KLIPY` credit, preserves result order, and asks for high-safety content.
+- Bumped the service worker cache to `koinara-1.15`.
+
 ## 1.14
 
 - Removed the mobile tab labels, moved the bar above the system bar, and matched the New post plus to the other icons.

@@ -3,7 +3,10 @@
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const KEY = 'koinara.v1';
-const APP_VERSION = '1.14';
+const APP_VERSION = '1.15';
+// KLIPY app key. This is a client-side app, so the key is visible to anyone
+// who opens the app. Restrict or rotate it in the KLIPY Partner Panel.
+const KLIPY_KEY = 'bmFLVuXPyEnfmrrhB06VgV933OO4hbNnCT9nYgfvW2cZJ2qZ9W2Rr9Bor7MvGJrS';
 const hadStateOnBoot = (() => { try { return localStorage.getItem(KEY) !== null; } catch (e) { return false; } })();
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = (p = 'x') => p + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
@@ -225,7 +228,7 @@ function loadUI() {
       const n = Number(v.scrolls && v.scrolls[key]);
       if (Number.isFinite(n) && n > 0) scrolls[key] = Math.min(n, 1000000);
     }
-    const kinds = new Set(['profile', 'people', 'post', 'avatar', 'chat', 'settings', 'shortcuts', 'saved', 'liked', 'comments', 'compose', 'edit', 'crop', 'confirm', 'comment-menu', 'discard-menu']);
+    const kinds = new Set(['profile', 'people', 'post', 'avatar', 'chat', 'settings', 'shortcuts', 'saved', 'liked', 'comments', 'compose', 'edit', 'crop', 'confirm', 'comment-menu', 'discard-menu', 'gif']);
     const savedLayers = Array.isArray(v.layers) ? v.layers : [];
     const layers = [];
     for (const d of savedLayers.slice(0, 8)) {
@@ -322,12 +325,14 @@ function commentItem({ reply, post }) {
   const u = user(post.userId);
   const text = (post.text || 'Photo post').trim();
   const excerpt = text.length > 140 ? text.slice(0, 140).trimEnd() + '...' : text;
+  const gif = gifOf(reply.gif);
   return `<div class="comment-item" data-reply="${reply.id}" data-post="${post.id}">
     <div class="comment-main">
       <button class="comment-open" type="button" data-act="open" data-id="${post.id}" aria-label="Open the post this comment is on">
         <div class="comment-top"><span>On a post by ${esc(u.name)}</span><time datetime="${new Date(reply.ts).toISOString()}" data-ts="${reply.ts}">${rel(reply.ts)}</time></div>
         ${replyParentHtml(reply, post.id)}
-        <div class="comment-text">${esc(reply.text)}</div>
+        ${reply.text ? `<div class="comment-text">${esc(reply.text)}</div>` : ''}
+        ${gif ? `<div class="comment-gif"><img src="${esc(gif.url)}" width="${gif.w}" height="${gif.h}" alt="${esc(gif.title)}" loading="lazy" decoding="async" draggable="false"></div>` : ''}
         <div class="comment-quote">${esc(excerpt)}</div>
       </button>
     </div>
@@ -1180,6 +1185,253 @@ function av(u, size = 36, cls = '') {
   return `<span class="av t${tone(u.id)} ${cls}" style="--av:${size}px" aria-hidden="true">${initials(u.name)}</span>`;
 }
 
+/* ------------------------------------------------------------------ gifs */
+
+/* KLIPY media stays on KLIPY's own URLs. A stored GIF is only the URL, its
+   size, and its label, so messages stay small and load directly. */
+function gifOf(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  let url;
+  try { url = new URL(String(raw.url)); } catch (e) { return null; }
+  if (url.protocol !== 'https:') return null;
+  if (url.hostname !== 'klipy.com' && !url.hostname.endsWith('.klipy.com')) return null;
+  let preview = '';
+  if (raw.preview) {
+    try {
+      const p = new URL(String(raw.preview));
+      if (p.protocol === 'https:' && (p.hostname === 'klipy.com' || p.hostname.endsWith('.klipy.com'))) preview = p.href;
+    } catch (e) {}
+  }
+  const w = Math.round(Number(raw.w));
+  const h = Math.round(Number(raw.h));
+  if (!(w > 0) || !(h > 0)) return null;
+  return {
+    url: url.href,
+    preview,
+    w: Math.min(w, 2000),
+    h: Math.min(h, 2000),
+    title: typeof raw.title === 'string' ? raw.title.slice(0, 120) : 'GIF',
+    slug: typeof raw.slug === 'string' ? raw.slug.slice(0, 80) : ''
+  };
+}
+
+function gifFromItem(item) {
+  const file = item && item.file;
+  if (!file) return null;
+  let media = null;
+  for (const size of ['sm', 'md', 'hd']) {
+    const box = file[size];
+    if (!box) continue;
+    media = box.gif && box.gif.url ? box.gif : (box.webp && box.webp.url ? box.webp : null);
+    if (media) break;
+  }
+  if (!media) return null;
+  const poster = (file.sm && file.sm.jpg) || (file.md && file.md.jpg) || (file.hd && file.hd.jpg) || null;
+  return {
+    url: media.url,
+    preview: poster && poster.url ? poster.url : '',
+    w: Number(media.width) || 220,
+    h: Number(media.height) || 220,
+    title: String(item.title || 'GIF').slice(0, 120),
+    slug: String(item.slug || '').slice(0, 80)
+  };
+}
+
+function gifThumb(item, sizes = ['sm', 'xs']) {
+  const file = item && item.file;
+  if (!file) return null;
+  for (const size of sizes) {
+    const box = file[size];
+    if (!box) continue;
+    const media = (box.webp && box.webp.url) ? box.webp : (box.gif && box.gif.url ? box.gif : null);
+    if (media) return media;
+  }
+  return null;
+}
+
+function gifChipHtml(gif) {
+  const src = gif.preview || gif.url;
+  return `<span class="gif-chip"><img src="${esc(src)}" alt="" width="${gif.w}" height="${gif.h}" loading="lazy" decoding="async" draggable="false"><span class="gif-chip-text">GIF</span><button class="gif-remove" type="button" data-gif-clear aria-label="Remove GIF">${icon('x')}</button></span>`;
+}
+
+function openGifPicker(onPick) {
+  if (layers.some((entry) => entry.descriptor && entry.descriptor.type === 'gif')) return;
+  const host = layers[layers.length - 1] || null;
+  const attach = typeof onPick === 'function'
+    ? onPick
+    : (gif) => { if (host && host.setGif) host.setGif(gif); };
+
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  dismissKeyboard();
+
+  let searchTimer = 0;
+  let controller = null;
+  const entry = mountLayer(`
+    <div class="sheet-backdrop" data-act="close" aria-hidden="true"></div>
+    <div class="gif-sheet" role="dialog" aria-modal="true" aria-label="GIFs">
+      <div class="gif-search">
+        <span class="search-ic">${icon('search')}</span>
+        <input class="field search" id="gif-search" type="search" placeholder="Search KLIPY" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" aria-autocomplete="none" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" aria-label="Search KLIPY">
+        <button class="search-clear" type="button" data-gif-clear-query aria-label="Clear search">${icon('x')}</button>
+      </div>
+      <div class="gif-scroll" id="gif-scroll">
+        <div class="gif-grid" id="gif-grid"></div>
+        <button class="gif-more" type="button" id="gif-more" hidden>Load more</button>
+        <p class="gif-note" id="gif-note" role="status" hidden></p>
+      </div>
+      <div class="gif-foot"><span>Powered by KLIPY</span></div>
+      <button class="gif-cancel" type="button" data-act="close">Cancel</button>
+    </div>
+  `, {
+    up: true,
+    cls: 'post-menu-layer gif-layer',
+    descriptor: { type: 'gif' },
+    onClose() {
+      clearTimeout(searchTimer);
+      if (controller) controller.abort();
+    }
+  });
+  entry.closeMs = VEIL_MS + 20;
+
+  const search = $('#gif-search', entry.el);
+  const grid = $('#gif-grid', entry.el);
+  const more = $('#gif-more', entry.el);
+  const note = $('#gif-note', entry.el);
+  const clear = $('[data-gif-clear-query]', entry.el);
+  let query = '';
+  let page = 0;
+  let hasNext = false;
+  let loading = false;
+  let failed = false;
+  let picked = false;
+  let items = [];
+  let token = 0;
+
+  const setNote = (text) => {
+    note.textContent = text || '';
+    note.hidden = !text;
+  };
+
+  const load = async (reset) => {
+    if (reset) {
+      if (controller) controller.abort();
+      loading = false;
+      page = 0;
+      hasNext = false;
+      failed = false;
+      items = [];
+      grid.innerHTML = '';
+      setNote('');
+      more.hidden = true;
+      more.textContent = 'Load more';
+    } else if (loading || !hasNext) return;
+
+    if (!KLIPY_KEY) {
+      setNote('GIFs are not set up.');
+      more.hidden = true;
+      return;
+    }
+
+    if (!navigator.onLine) {
+      setNote('GIFs need a connection.');
+      more.hidden = true;
+      return;
+    }
+
+    loading = true;
+    more.disabled = true;
+    const mine = ++token;
+    if (controller) controller.abort();
+    controller = new AbortController();
+    const api = new URL(`https://api.klipy.com/api/v1/${encodeURIComponent(KLIPY_KEY)}/gifs/${query ? 'search' : 'trending'}`);
+    api.searchParams.set('page', String(page + 1));
+    api.searchParams.set('per_page', '24');
+    api.searchParams.set('content_filter', 'high');
+    api.searchParams.set('format_filter', 'gif,webp,jpg');
+    if (query) api.searchParams.set('q', query);
+
+    try {
+      const res = await fetch(api, { signal: controller.signal, headers: { Accept: 'application/json' } });
+      if (!res.ok) throw new Error('gif');
+      const payload = await res.json();
+      const data = payload && payload.data;
+      if (!payload || payload.result !== true || !data || !Array.isArray(data.data)) throw new Error('gif');
+      if (mine !== token) return;
+
+      page = Number(data.current_page) || page + 1;
+      hasNext = !!data.has_next;
+      const html = [];
+      for (const item of data.data) {
+        const thumb = gifThumb(item);
+        const gif = gifFromItem(item);
+        if (!thumb || !gif) continue;
+        const safeThumb = gifOf({ url: thumb.url, w: thumb.width, h: thumb.height, title: gif.title });
+        const safeGif = gifOf(gif);
+        if (!safeThumb || !safeGif) continue;
+        // Keep KLIPY's order. The index matches the sanitized list below.
+        html.push(`<button class="gif-cell" type="button" data-i="${items.length}" aria-label="${esc(safeGif.title || 'GIF')}"><img src="${esc(safeThumb.url)}" width="${safeThumb.w}" height="${safeThumb.h}" alt="" loading="lazy" decoding="async" draggable="false" data-fade></button>`);
+        items.push(safeGif);
+      }
+      if (html.length) {
+        grid.insertAdjacentHTML('beforeend', html.join(''));
+        hydrate(grid);
+      }
+      if (!items.length) setNote('No GIFs found.');
+      more.hidden = !hasNext;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+      if (mine !== token) return;
+      failed = true;
+      setNote('Could not load GIFs.');
+      more.textContent = 'Try again';
+      more.hidden = false;
+    } finally {
+      if (mine === token) {
+        loading = false;
+        more.disabled = false;
+      }
+    }
+  };
+
+  more.addEventListener('click', () => {
+    if (failed) load(true);
+    else load(false);
+  });
+
+  search.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      const next = search.value.trim().slice(0, 80);
+      if (next === query) return;
+      query = next;
+      load(true);
+    }, 320);
+  });
+
+  clear.addEventListener('click', () => {
+    if (!search.value) return;
+    search.value = '';
+    clearTimeout(searchTimer);
+    if (query) {
+      query = '';
+      load(true);
+    }
+    search.focus({ preventScroll: true });
+  });
+
+  grid.addEventListener('click', (e) => {
+    const cell = e.target.closest('.gif-cell');
+    if (!cell || picked) return;
+    const gif = items[Number(cell.dataset.i)];
+    if (!gif) return;
+    picked = true;
+    entry.afterClose = () => attach(gifOf(gif));
+    history.back();
+  });
+
+  load(true);
+}
+
 /* ------------------------------------------------------------------ markup */
 
 function postCard(p, opts = {}) {
@@ -1240,6 +1492,7 @@ function replyParentHtml(reply, postId) {
 
 function replyHtml(reply, postId) {
   const u = user(reply.userId);
+  const gif = gifOf(reply.gif);
   return `<div class="reply" data-reply="${reply.id}" data-post="${postId}">
     ${av(u, 28)}
     <div class="reply-main">
@@ -1249,7 +1502,8 @@ function replyHtml(reply, postId) {
       </div>
       <div class="reply-body" data-act="reply-to" data-id="${reply.id}" data-post="${postId}" role="button" tabindex="0" aria-label="Reply to ${esc(u.name)}">
         ${replyParentHtml(reply, postId)}
-        <div class="reply-text">${esc(reply.text)}</div>
+        ${reply.text ? `<div class="reply-text">${esc(reply.text)}</div>` : ''}
+        ${gif ? `<div class="reply-gif"><img src="${esc(gif.url)}" width="${gif.w}" height="${gif.h}" alt="${esc(gif.title)}" loading="lazy" decoding="async" draggable="false"></div>` : ''}
       </div>
     </div>
     <div class="reply-acts">
@@ -1610,12 +1864,12 @@ function renderChats() {
   const list = state.chats
     .map((c) => ({ c, last: lastMessage(c) }))
     .sort((a, b) => (b.last ? b.last.ts : 0) - (a.last ? a.last.ts : 0));
-  preloadEmojiImages(list.map(({ last }) => last ? last.text : '').join(' '));
+  preloadEmojiImages(list.map(({ last }) => last && last.text ? last.text : '').join(' '));
 
   $('#chat-list').innerHTML = list.map(({ c, last }) => {
     const u = user(c.userId);
     const n = unreadCount(c);
-    const preview = last ? `${last.from === 'me' ? 'You: ' : ''}${last.text}` : 'No messages yet';
+    const preview = last ? `${last.from === 'me' ? 'You: ' : ''}${last.text || (last.gif ? 'GIF' : '')}` : 'No messages yet';
     return `<button class="chat-row${n ? ' unread' : ''}" type="button" data-act="chat" data-id="${c.id}" aria-label="Chat with ${esc(u.name)}${n ? `, ${n} unread` : ''}">
       ${av(u, 44)}
       <div class="chat-main">
@@ -2248,6 +2502,12 @@ function restoreLayers(list, opts = {}) {
             if (!state.chats.some((c) => c.id === d.id)) continue;
             openChat(d.id);
             break;
+          case 'gif': {
+            const host = layers[layers.length - 1];
+            if (!host || !host.setGif) continue;
+            openGifPicker((gif) => { if (host.setGif) host.setGif(gif); });
+            break;
+          }
           case 'settings':
             openSettings();
             break;
@@ -3398,11 +3658,19 @@ function openPost(id) {
       </div>
     </div>
     <form class="replybar" id="reply-form">
-      <div class="reply-target-wrap" id="reply-target-wrap" inert aria-hidden="true">
-        <div class="reply-target" id="reply-target"></div>
+      <div class="reply-extras">
+        <div class="reply-target-wrap" id="reply-target-wrap" inert aria-hidden="true">
+          <div class="reply-target" id="reply-target"></div>
+        </div>
+        <div class="reply-gif-wrap" id="reply-gif-wrap" aria-hidden="true">
+          <div class="reply-gif" id="reply-gif"></div>
+        </div>
       </div>
-      <input class="field" name="reply" type="text" maxlength="300" placeholder="Write a reply" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" aria-autocomplete="none" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" aria-label="Write a reply">
-      <button class="send" type="submit" aria-label="Send reply">${icon('arrow-up')}</button>
+      <div class="reply-row">
+        <button class="gif-btn" type="button" data-gif-open aria-label="Add a GIF" title="Add a GIF">GIF</button>
+        <input class="field" name="reply" type="text" maxlength="300" placeholder="Write a reply" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" aria-autocomplete="none" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" aria-label="Write a reply">
+        <button class="send" type="submit" aria-label="Send reply">${icon('arrow-up')}</button>
+      </div>
     </form>
   `, {
     cls: 'detail-layer',
@@ -3421,6 +3689,8 @@ function openPost(id) {
   const targetWrap = $('#reply-target-wrap', entry.el);
   const repliesEl = $('#detail-replies', entry.el);
   const REPLY_ROW = 48; // chip row height plus its 8px gap
+  const GIF_ROW = 60; // attached GIF height plus its 8px gap
+  const syncExtras = () => form.classList.toggle('has-extra', form.classList.contains('has-target') || form.classList.contains('has-gif'));
 
   entry.capture = () => {
     const value = input.value;
@@ -3428,6 +3698,28 @@ function openPost(id) {
   };
 
   entry.replyTo = null;
+
+  let replyGif = null;
+  const gifWrap = $('#reply-gif-wrap', entry.el);
+  const gifBox = $('#reply-gif', entry.el);
+
+  entry.setGif = (gif) => {
+    const next = gifOf(gif);
+    if (!next) return;
+    replyGif = next;
+    gifBox.innerHTML = gifChipHtml(next);
+    form.classList.add('has-gif');
+    gifWrap.setAttribute('aria-hidden', 'false');
+    syncExtras();
+  };
+
+  entry.clearGif = () => {
+    replyGif = null;
+    form.classList.remove('has-gif');
+    gifWrap.setAttribute('aria-hidden', 'true');
+    syncExtras();
+    setTimeout(() => { if (!replyGif) gifBox.innerHTML = ''; }, 220);
+  };
 
   entry.clearReplyTo = (restore = false) => {
     clearTimeout(followReplyTimer);
@@ -3446,6 +3738,7 @@ function openPost(id) {
       entry.replyScrollMark = null;
     }
     form.classList.remove('has-target');
+    syncExtras();
     if (targetWrap) {
       targetWrap.inert = true;
       targetWrap.setAttribute('aria-hidden', 'true');
@@ -3493,6 +3786,7 @@ function openPost(id) {
       targetWrap.setAttribute('aria-hidden', 'false');
     }
     form.classList.add('has-target');
+    syncExtras();
     document.documentElement.style.setProperty('--composer-height', entry.replyBarFinal + 'px');
     input.placeholder = `Reply to @${u.handle}`;
     if (focus) input.focus({ preventScroll: true });
@@ -3500,6 +3794,14 @@ function openPost(id) {
   };
 
   entry.focusReplyInput = () => input.focus({ preventScroll: true });
+
+  form.addEventListener('click', (e) => {
+    if (e.target.closest('[data-gif-open]')) {
+      openGifPicker((gif) => entry.setGif(gif));
+    } else if (e.target.closest('[data-gif-clear]')) {
+      entry.clearGif();
+    }
+  });
 
   const releasePostSubmit = (barH) => {
     keyboardPaddingHold = false;
@@ -3559,8 +3861,9 @@ function openPost(id) {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const text = input.value.trim();
-    if (!text) return;
-    const reply = { id: uid('r'), userId: 'me', ts: Date.now(), text, likes: 0, parentId: entry.replyTo ? entry.replyTo.id : null };
+    const gif = replyGif;
+    if (!text && !gif) return;
+    const reply = { id: uid('r'), userId: 'me', ts: Date.now(), text, likes: 0, parentId: entry.replyTo ? entry.replyTo.id : null, ...(gif ? { gif: { ...gif } } : {}) };
     if (!state.replies[id]) state.replies[id] = [];
     state.replies[id].push(reply);
     if (reply.parentId) {
@@ -3568,9 +3871,11 @@ function openPost(id) {
       if (rootId) threadShown.set(threadKey(id, rootId), 9999);
     }
     const hadChip = !!entry.replyTo;
+    const hadGif = !!replyGif;
     const barNow = Math.round(form.getBoundingClientRect().height);
-    const closedBarH = (entry.replyBarFinal || barNow) - (hadChip ? REPLY_ROW : 0);
+    const closedBarH = (entry.replyBarFinal || barNow) - (hadChip ? REPLY_ROW : 0) - (hadGif ? GIF_ROW : 0);
     entry.clearReplyTo();
+    entry.clearGif();
     input.value = '';
     save();
     const rootId = reply.parentId ? replyRootId(id, reply.id) : null;
@@ -3718,7 +4023,7 @@ function processEmojiNode(node) {
    fill. Image widths use the field's own emoji advance, so the invisible text
    and the mirror break lines in exactly the same places. */
 const EMOJI_FIELD_SELECTOR = 'textarea, input[type="text"], input[type="search"]';
-const EMOJI_FIELD_EXCLUDE = '.taginput, .handle-field, #login-id, #login-pass';
+const EMOJI_FIELD_EXCLUDE = '.taginput, .handle-field, #login-id, #login-pass, #gif-search';
 const emojiFieldEntries = new WeakMap();
 const emojiAdvanceCache = new Map();
 let emojiMeasureCtx = null;
@@ -3867,17 +4172,29 @@ function preloadEmojiImages(text) {
 
 function msgHtml(m) {
   const mine = m.from === 'me';
-  const emoji = emojiCount(m.text);
-  const time = `<time class="msg-time${emoji ? ' emoji-time' : ''}" datetime="${new Date(m.ts).toISOString()}" data-chat-time="${m.ts}">${esc(chatClock(m.ts))}</time>`;
+  const text = typeof m.text === 'string' ? m.text : '';
+  const gif = gifOf(m.gif);
+  const emoji = gif ? 0 : emojiCount(text);
+  const time = (cls) => `<time class="msg-time${cls ? ' ' + cls : ''}" datetime="${new Date(m.ts).toISOString()}" data-chat-time="${m.ts}">${esc(chatClock(m.ts))}</time>`;
+  const gifHtml = gif
+    ? `<div class="msg-gif${mine ? ' me' : ''}"><img src="${esc(gif.url)}" width="${gif.w}" height="${gif.h}" alt="${esc(gif.title || 'GIF')}" loading="lazy" decoding="async" draggable="false"></div>`
+    : '';
+  if (gif && !text) {
+    return `<div class="msg-row has-gif gif-row${mine ? ' me' : ''}" data-mid="${esc(m.id)}" data-from="${esc(m.from)}" data-day="${dayKey(m.ts)}">
+    ${gifHtml}
+    ${time('emoji-time gif-time')}
+  </div>`;
+  }
   if (emoji) {
     const size = Math.min(emoji, 5);
     return `<div class="msg-row emoji-row${mine ? ' me' : ''}" data-mid="${esc(m.id)}" data-from="${esc(m.from)}" data-day="${dayKey(m.ts)}">
-    <div class="msg emoji emoji-${size}" tabindex="0">${esc(m.text)}</div>
-    ${time}
+    <div class="msg emoji emoji-${size}" tabindex="0">${esc(text)}</div>
+    ${time('emoji-time')}
   </div>`;
   }
-  return `<div class="msg-row${mine ? ' me' : ''}" data-mid="${esc(m.id)}" data-from="${esc(m.from)}" data-day="${dayKey(m.ts)}">
-    <div class="msg${mine ? ' me' : ''}" tabindex="0">${esc(m.text)}${time}</div>
+  return `<div class="msg-row${gif ? ' has-gif' : ''}${mine ? ' me' : ''}" data-mid="${esc(m.id)}" data-from="${esc(m.from)}" data-day="${dayKey(m.ts)}">
+    <div class="msg${mine ? ' me' : ''}" tabindex="0">${esc(text)}${time('')}</div>
+    ${gifHtml}
   </div>`;
 }
 
@@ -3972,7 +4289,11 @@ function openChat(chatId) {
       <button class="chat-jump" type="button" data-chat-jump aria-label="Jump to latest">${icon('arrow-down')}</button>
     </div>
     <form class="composer" id="thread-form">
+      <div class="composer-gif-wrap" id="thread-gif-wrap" aria-hidden="true">
+        <div class="composer-gif" id="thread-gif"></div>
+      </div>
       <textarea class="field composer-input" name="message" rows="1" maxlength="500" placeholder="Message" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" aria-autocomplete="none" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" aria-label="Message ${esc(u.name)}"></textarea>
+      <button class="gif-btn" type="button" data-gif-open aria-label="Add a GIF" title="Add a GIF">GIF</button>
       <button class="send" type="submit" aria-label="Send">${icon('arrow-up')}</button>
     </form>
   `, {
@@ -4000,6 +4321,27 @@ function openChat(chatId) {
   entry.capture = () => input.value.trim() ? { draft: input.value.slice(0, 500) } : {};
   const msgsEl = $('#thread-msgs', entry.el);
   const jump = $('.chat-jump', entry.el);
+
+  let chatGif = null;
+  const gifWrap = $('#thread-gif-wrap', entry.el);
+  const gifBox = $('#thread-gif', entry.el);
+
+  entry.setGif = (gif) => {
+    const next = gifOf(gif);
+    if (!next) return;
+    chatGif = next;
+    gifBox.innerHTML = gifChipHtml(next);
+    form.classList.add('has-gif');
+    gifWrap.setAttribute('aria-hidden', 'false');
+    if (chatPinned) pinBottom(msgsEl);
+  };
+
+  entry.clearGif = () => {
+    chatGif = null;
+    form.classList.remove('has-gif');
+    gifWrap.setAttribute('aria-hidden', 'true');
+    setTimeout(() => { if (!chatGif) gifBox.innerHTML = ''; }, 220);
+  };
   activeThread = { chatId: chat.id, el: entry.el, msgs: msgsEl, jump };
   decorateMessages(msgsEl);
 
@@ -4073,18 +4415,28 @@ function openChat(chatId) {
     }
   });
 
+  form.addEventListener('click', (e) => {
+    if (e.target.closest('[data-gif-open]')) {
+      openGifPicker((gif) => entry.setGif(gif));
+    } else if (e.target.closest('[data-gif-clear]')) {
+      entry.clearGif();
+    }
+  });
+
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const text = input.value.trim();
-    if (!text) return;
+    const gif = chatGif;
+    if (!text && !gif) return;
     preloadEmojiImages(text);
     input.value = '';
     input.style.height = '42px';
     input.style.overflowY = 'hidden';
     input.focus({ preventScroll: true });
-    const msg = { id: uid('m'), from: 'me', ts: Date.now(), text };
+    const msg = { id: uid('m'), from: 'me', ts: Date.now(), text, ...(gif ? { gif: { ...gif } } : {}) };
     if (!state.messages[chat.id]) state.messages[chat.id] = [];
     state.messages[chat.id].push(msg);
+    entry.clearGif();
     chat.lastRead = Date.now();
     save();
     chatPinned = true;
