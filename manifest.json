@@ -1,14 +1,14 @@
 {
   "id": "./",
-  "name": "Koinara",
-  "short_name": "Koinara",
+  "name": "Vesparia",
+  "short_name": "Vesparia",
   "description": "A text-first social demo by TacTalaPaca.",
   "lang": "en",
   "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#7f7f78",
+  "background_color": "#12120f",
   "categories": [
     "social",
     "news"
@@ -62,12 +62,6 @@
       "purpose": "any"
     },
     {
-      "src": "assets/icons/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    },
-    {
       "src": "assets/icons/maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
@@ -79,5 +73,11 @@
       "type": "image/png",
       "purpose": "monochrome"
     }
-  ]
+  ],
+  "theme_color": "#12120f",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "prefer_related_applications": false
 }

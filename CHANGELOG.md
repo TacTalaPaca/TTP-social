@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.16
+
+- Switched the final image maxima to 1600x1200 for 4:3, 1200x1600 for 3:4, 1920x1080 for 16:9, and 1440x1440 for 1:1. Smaller sources and tighter crops now stay smaller instead of upscaling.
+- Re-encoded all 120 seed photos and all 33 seed avatars with the same final settings. The seed assets total 15.94MB. Removed the guest profile photo, leaving a neutral initials fallback.
+- Reworked uploads to encode once from the original at Post or Save. The original stays compressed in IndexedDB while editing and is deleted after the final AVIF. Removed the AVIF preview encode.
+- Added temporary lower-quality display previews for editing, with a visible disclaimer that the final AVIF is encoded from the original.
+- Added saved drafts. Save draft finalizes the AVIFs, deletes the originals, and stores a post that can only be posted or deleted. Active drafts restore on refresh.
+- Added a Drafts row in Settings with a read-only draft view.
+- Replaced the old AVIF encoder with `@jsquash/avif`, a modern libavif/AOM build. Enabled SharpYUV, chroma delta Q, and SSIM tuning at speed 6 and quality 60. It is lazy-loaded and materially faster at similar size.
+- Kept one final AVIF per image, one final encode, no WebP fallback, and no responsive variants.
+- Made the mobile tab bar taller at 54px.
+- Set the manifest launch surface and title bar to brand ink `#12120f`, added `display_override`, and kept the dynamic light and dark `theme-color` metas in sync. Added opaque iOS launch images for the common iPhone sizes. Android system navigation bar color remains install-time and platform-controlled.
+- Moved final AVIF encoding into a worker that is terminated after every image, so the WASM heap is released immediately. This removes the post-upload zoom lag without requiring a refresh.
+- Kept the feed DOM stable after posting by inserting the new post instead of re-rendering every feed image.
+- The feed now renders 16 posts at a time and appends the next page near the bottom, so the initial page does not build the whole feed.
+- Fixed crop panning so the final AVIF matches the preview at every zoom level, including profile photos.
+- Added the preview disclaimer to both crop editors.
+- Bumped state and UI storage to version 3.
+- Moved runtime assets to `assets/`, demo-only seed data and tools to `demo/`, all runtime JavaScript to `scripts/`, and third-party licenses to `licenses/`. Removed redundant nested folders.
+- Renamed the app from Koinara to Vesparia across the interface, metadata, storage keys, service worker cache and documentation.
+- Replaced the brand mark and app icons with the new freeform Vesparia logo.
+- Refined the desktop sidebar brand lockup and navigation spacing.
+- Bumped the service worker cache to `vesparia-1.16`.
+- Replaced the demo seed with 40 accounts, 34 Personified avatars, 6 no-avatar private profiles, 170 posts, 560 comments, 14 chats, 460 messages, and 360 follow edges.
+- Added 120 unique Picsum photos, pre-cropped to the post ratio, one 1600px AVIF each. Ten carousels, one with five photos. No photo or avatar is reused.
+- Rebuilt the follow graph around photography, design, books, music, outdoors, food, and local Bucharest clusters. Me follows 22 and has 20 followers; quiet profiles have 2 to 5 followers.
+- Rewrote the chats with distinct voices and longer threads. Removed the romantic Lena chat and the hostile Mara chat.
+- Added a single-encode upload path: one AVIF per upload, up to 1600px on the long edge, 512px avatars, 30MB and 50MP source caps, permanent crop baked from the original, no WebP fallback, sRGB and metadata stripped, no upscaling, and no output byte rejection.
+- Seed photos and avatars were rebuilt for the new ratios. The service worker pre-caches the shell and avatars and caches seed photos on demand.
+- Added `demo/tools/build-seed.mjs`, `demo/tools/build-seed-assets.py`, `demo/tools/seed-manifest.json`, and `demo/tools/validate-seed.mjs`.
+- A 1.15 local state resets once to the new seed. The theme and sign-in are kept. Saved layers and drafts are dropped because they referenced removed ids. State and UI versions are now 3.
+
 ## 1.15
 
 - Added KLIPY GIF search to comments and chat. The GIF picker opens as a bottom sheet from the reply bar and the chat composer, with trending on open, debounced search, Load more, and a safe-content filter.
@@ -9,7 +41,7 @@
 - Added GIF rendering to comment threads, the My comments collection, chat threads, and the chat list preview.
 - Calls KLIPY directly from the browser with the app key in `scripts/app.js`. The key is a public client key, so restrict or rotate it in the KLIPY Partner Panel. GIF media loads directly from KLIPY.
 - The picker uses the required `Search KLIPY` placeholder and a small `Powered by KLIPY` credit, preserves result order, and asks for high-safety content.
-- Bumped the service worker cache to `koinara-1.15`.
+- Bumped the service worker cache to `vesparia-1.15`.
 
 ## 1.14
 
@@ -53,14 +85,14 @@
 - Restored the always-visible character count and a filled secondary Discard button in the composer footer.
 - Fixed the Android back gesture with the keyboard open, so the first gesture closes the keyboard and keeps the layer.
 - Auto now snaps to one of the four standard ratios, nearest to the median photo aspect, instead of using a free natural ratio.
-- Bumped the service worker cache to `koinara-1.14`.
+- Bumped the service worker cache to `vesparia-1.14`.
 
 ## 1.13
 
 - Moved the app scripts into `scripts/`.
 - Kept `sw.js` at the root so the service worker keeps the full app scope on static hosting.
 - Added `RELEASE.md` with the release checklist.
-- Bumped the service worker cache to `koinara-1.13`.
+- Bumped the service worker cache to `vesparia-1.13`.
 
 ## 1.12
 
@@ -69,12 +101,12 @@
 - Rebuilt the normal, maskable, monochrome, Apple touch, and round icon exports from the updated mark.
 - Matched the desktop login frame width to the main layout, so the page no longer resizes after signing in.
 - Added a faded dot matrix to the empty side strips on wide desktop screens.
-- Bumped the service worker cache to `koinara-1.12`.
+- Bumped the service worker cache to `vesparia-1.12`.
 
 ## 1.11
 
 - Animated the 48px composer height change when cancelling a reply banner at the bottom of a thread, so the comments no longer snap down.
-- Bumped the service worker cache to `koinara-1.11`.
+- Bumped the service worker cache to `vesparia-1.11`.
 
 ## 1.10
 
@@ -83,7 +115,7 @@
 - Revealed a new reply after the keyboard close settles, using the closed bar height, so sending no longer jumps.
 - Revealed a new reply target when the keyboard is already open.
 - Used native smooth scrolling for the open reveal and a trailing compositor track for the close.
-- Bumped the service worker cache to `koinara-1.10`.
+- Bumped the service worker cache to `vesparia-1.10`.
 
 ## 1.9
 
@@ -98,7 +130,7 @@
 - Made the composer close reliably when the keyboard hides with the field focused, moved it on a compositor transform with tuned keyboard curves, and made the Android back gesture close the keyboard before leaving the layer.
 - Scrolled the comment being answered above the bar with native smooth scrolling on open and a compositor track on close, with a slight trailing delay, and returned it without reserving extra bottom space. Cancelling the reply restores the previous scroll.
 - Replaced the plain reply label with a full-width reply banner with the target avatar, aligned dismiss button, and a short row and fade transition.
-- Bumped the service worker cache to `koinara-1.9`.
+- Bumped the service worker cache to `vesparia-1.9`.
 
 ## 1.8
 
@@ -128,7 +160,7 @@
 - Added a square profile photo crop editor with the shared zoom slider and a Use photo action, and kept avatar uploads pending until Save.
 - Added equal, compact margins to search, compose, chat, and reply bars.
 - Fixed the selected segmented-tab hover contrast in dark mode.
-- Updated the service worker cache to `koinara-1.8`.
+- Updated the service worker cache to `vesparia-1.8`.
 
 ## 1.7
 
@@ -147,7 +179,7 @@
 - Kept `viewport-fit=cover` and safe-area spacing for Chrome's edge-to-edge rollout in installed PWAs.
 - Removed duplicate and unused CSS, icon, and metadata entries.
 - Added the new icon assets to the service worker cache.
-- Updated the service worker cache to `koinara-1.7`.
+- Updated the service worker cache to `vesparia-1.7`.
 
 ## 1.6
 
@@ -172,7 +204,7 @@
 - Reduced icon stroke weight to 2.25 to match the type.
 - Stabilized scroll restoration on refresh and re-render.
 - Renamed the project rules file to `AGENTS.md`.
-- Updated the service worker cache to `koinara-1.6`.
+- Updated the service worker cache to `vesparia-1.6`.
 
 ## 1.5
 
@@ -180,7 +212,7 @@
 - Removed fullscreen display from the manifest.
 - Kept a single manifest without manifest system bar colors.
 - Kept the theme-color meta and color-scheme meta in sync with the active theme.
-- Updated the service worker cache to `koinara-1.5`.
+- Updated the service worker cache to `vesparia-1.5`.
 
 ## 1.4
 
@@ -188,7 +220,7 @@
 - Removed manifest theme and background colors so the installed app does not paint a system bar background.
 - Switched the installed app display to fullscreen so Android hides the system navigation and status bars.
 - Kept the theme-color meta and color-scheme meta in sync with the active theme for browser mode.
-- Updated the service worker cache to `koinara-1.4`.
+- Updated the service worker cache to `vesparia-1.4`.
 
 ## 1.3
 
@@ -198,7 +230,7 @@
 - Refined page transitions to slide and fade with vertical motion on desktop and more horizontal movement on mobile.
 - Kept all views laid out so tab switches do not wait on layout.
 - Contained tab transitions inside the main column.
-- Updated the service worker cache to `koinara-1.3`.
+- Updated the service worker cache to `vesparia-1.3`.
 
 ## 1.2
 
@@ -212,7 +244,7 @@
 - Added repository readiness files and third-party license notices.
 - Renamed the public repository to TTP-social.
 - Removed the duplicate AGENTS.md symlink. ADENTS.md is the single rules file.
-- Updated the service worker cache to `koinara-v15`.
+- Updated the service worker cache to `vesparia-v15`.
 
 ## 1.1
 

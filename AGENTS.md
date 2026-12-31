@@ -1,10 +1,10 @@
 # AGENTS.md
 
-This file is the source of truth for work on Koinara. Read it before changing code.
+This file is the source of truth for work on Vesparia. Read it before changing code.
 
 ## Product
 
-Koinara is a fast, text-first social demo by TacTalaPaca. The product name is Koinara in text. Paths, files and commands stay lowercase. It is a single-page app with four tabs: Feed, Explore, Chat, and Profile. It has no account system. The shell, posts, comments, chats, and photos live on the device and work offline. GIF search is the only remote feature, and it calls KLIPY directly from the browser.
+Vesparia is a fast, text-first social demo by TacTalaPaca. The product name is Vesparia in text. Paths, files and commands stay lowercase. It is a single-page app with four tabs: Feed, Explore, Chat, and Profile. It has no account system. The shell, posts, comments, chats, and photos live on the device and work offline. GIF search is the only remote feature, and it calls KLIPY directly from the browser.
 
 ## Non-negotiable platform rules
 
@@ -41,17 +41,17 @@ Koinara is a fast, text-first social demo by TacTalaPaca. The product name is Ko
 - Monochrome, calm, and minimal. Use the existing light and dark tokens.
 - Typeface: Atkinson Hyperlegible Next, bundled locally. Emoji: Noto Emoji 3D 2.57.0 AVIF images in `emojis`, injected inline by the text parser. There is no emoji font.
 - Icons: the bundled Lucide subset, stroke width 2.25. Do not add a second icon set.
-- The brand mark is the custom filled K with square cuts, an even diagonal split, and a filled counter triangle. Use the same path in `mark.svg`, `round.svg`, and the icon sources; do not draw a different K in any of them. The sidebar uses the text wordmark only.
+- The brand mark is the freeform Vesparia logo from `assets/icons/logo.png`. Use the same artwork in every icon export; do not draw a different mark. Use the opaque brand ink background for system icons and the transparent logo inside the app, with no rounded-corner crop. The sidebar pairs the mark with the text wordmark.
 - The mobile unread dot sits at the optical center of the chat bubble, not the center of the icon box. It uses `currentColor`, so it fades with the chat icon when the tab is not selected.
-- The app icon sources are the normal, maskable, monochrome, and round SVGs in `assets/icons`. Commit the PNG exports so Android, iOS, and PWABuilder can use them. Keep the maskable mark inside the central 80% safe circle with a full-bleed background. Do not use transparency for the normal or Apple icons. Use the round badge where no corner radius is applied, such as the favicon.
-- The sidebar brand is a centered two-line lockup. The wordmark and byline share the same width.
-- Profile pictures are circles. Use a 50% radius on every avatar, avatar button, and the profile photo lightbox stage. Post photos, grids, buttons, panels, and the brand mark keep the shared `--r`. A carousel is one container that owns any corner radius: its slides and photo frames stay square, so two photos never show a rounded seam while they drag.
+- The app icon exports are PNG files in `assets/icons`: normal, maskable, monochrome, favicon, and Apple touch icons. Keep the full-bleed brand ink background for normal, Apple touch, and maskable icons. Keep the logo inside the central 80% safe circle for maskable icons. Do not use transparency for the normal or Apple icons. Use the transparent freeform logo, with no rounded-corner crop, for the favicon and in-app mark.
+- The sidebar brand spans the full sidebar content width. Keep the logo beside a two-line wordmark and byline, with the byline as wide as the wordmark.
+- Profile pictures are circles. Use a 50% radius on every avatar, avatar button, and the profile photo lightbox stage. Post photos, grids, buttons, and panels keep the shared `--r`. A carousel is one container that owns any corner radius: its slides and photo frames stay square, so two photos never show a rounded seam while they drag.
 - Keep margins equal and spacing consistent. Use the `--gutter` token.
 - Use one shared corner radius from `--r` on straight elements. Pills are reserved for the tab bar and mobile tabs.
 - Do not add page-title bars. Headers belong to layers only.
-- Keep the branding small: `koinara` and `by TacTalaPaca`.
+- Keep the branding small: `vesparia` and `by TacTalaPaca`.
 - Do not restore the removed tagline.
-- The login screen has no cover image. It uses the dark rounded-square tile with the light K and the ring. Keep that tile dark in both themes.
+- The login screen has no cover image. It uses the transparent Vesparia logo without a tile, ring, or rounded-corner crop.
 - The settings gear belongs in the profile header next to Edit.
 - The desktop layout uses a left sidebar and one middle column. There is no right rail.
 - On wide screens, the empty strips beside the frame carry a faded dot matrix that fades toward the frame. Do not fill them with content.
@@ -59,8 +59,8 @@ Koinara is a fast, text-first social demo by TacTalaPaca. The product name is Ko
 - The comment composer floats the same way, without a header band or divider, so the post shows around the field.
 - The mobile layout uses a floating tab bar and a distinct touch experience.
 - The mobile feed has no top bar. New post lives as a full-cell button in the center of the tab bar, with the same pill shape as the tabs.
-- The tab bar is 94% opaque and has no backdrop filter. One inset selection pill slides between the tabs. Recompute its position and width only on a tab change or resize.
-- The sidebar wordmark is static, not a link. Keep the wordmark and byline centered and equal in width.
+- The tab bar is 94% opaque, 54px tall, and has no backdrop filter. One inset selection pill slides between the tabs. Recompute its position and width only on a tab change or resize.
+- The sidebar wordmark is static, not a link. Keep the wordmark and byline left-aligned with the logo and the same width.
 - Desktop sidebar tabs use a subtle border and 9px vertical gaps.
 - Mobile tabs show icons only. Do not add text labels. The selection pill moves with a 280ms transform-only transition and has equal 3px margins on every side. Do not animate tab widths or backgrounds, stagger the icons, or animate an icon separately.
 - Profile tab changes animate only the list below the tabs, with a 300ms fade and a 16px lift. Never move or fade the profile header or the tabs.
@@ -69,12 +69,13 @@ Koinara is a fast, text-first social demo by TacTalaPaca. The product name is Ko
 - Hover effects only on devices that can hover. Use the 120ms shared easing for hover transitions. Touch devices get active feedback on navigation controls. Post action icons (like, reply, save, share) never change color or opacity on press, and icon-only actions never get hover styling on touch.
 - Scope hover rules with `@media (any-hover: hover)` instead of undoing them with a touch reset.
 - The Chromium scrollbar is a thin overlay that takes no layout space. Firefox keeps its native thin scrollbar.
-- Keep one manifest in standalone mode. Do not set manifest `theme_color`. Set `background_color` to the neutral launch surface only.
+- Keep one manifest in standalone mode. Set `background_color` and `theme_color` to the brand ink `#12120f` so the Android splash and title bar are cohesive. Update the runtime `theme-color` metas with content and media on every theme change; the status bar follows where the platform supports it.
 - Never add a single static `theme-color` fallback. It can override the dynamic meta and defeat the theme sync.
 - Keep two `theme-color` metas scoped by `prefers-color-scheme`. For a manual theme, force one with `media="all"` and disable the other with `media="not all"`. The browser chooses the runtime color. Match it to the bottom edge surface, and keep the `color-scheme` meta and root color scheme in sync.
-- A single manifest cannot follow the in-app theme. Accept that the installed system bar may be fixed at install time. Where a surface cannot be dynamic, use the neutral launch color instead of a theme fallback.
+- A single manifest cannot follow the in-app theme. The Android system navigation bar may stay at the install-time brand ink; that is platform-controlled. Keep the app background and status bar dynamic, and never add a fake inset to imitate a system bar.
 - Android Chrome PWAs cannot make the system navigation bar transparent. Do not add a fixed inset for it. Use the platform safe area when it reports one, and keep the composer flush above the keyboard. A forced inset reads as a fake bar.
 - The Chrome WebAPK badge on an installed icon is platform-controlled. Do not promise to remove it from the manifest; only a packaged TWA can do that.
+- iOS launch images live in `assets/launch` for the common iPhone viewport sizes. Keep them opaque and brand ink. The manifest icons cover Android normal, maskable and monochrome use, and `apple-touch-icon` covers iOS.
 - First and last rows in every list get a divider. Dividers stay quiet and consistent.
 
 ## Navigation and layers
@@ -131,8 +132,14 @@ Koinara is a fast, text-first social demo by TacTalaPaca. The product name is Ko
 
 ## Photos and the composer
 
-- Compress uploads to AVIF locally before storing them. Keep the bundled AVIF encoder local and use WebP only as a fallback when AVIF encoding is unavailable.
-- Seed photos are AVIF and bundled locally.
+- Compress uploads to one AVIF locally, at Post or Save, from the original. Final post images cap at 1600x1200, 1200x1600, 1920x1080, or 1440x1440. Avatars cap at 512x512. The source cap is 30MB and 50MP. Never upscale; a smaller source or a tighter crop produces a smaller final image. Keep the original compressed until the final encode, then delete it. Do not use a WebP fallback. Strip metadata, convert to sRGB, and do not reject a valid photo for its output byte size.
+- Seed photos are one AVIF each, pre-cropped to the post ratio at the same maxima: 1600x1200, 1200x1600, 1920x1080, or 1440x1440. They are sRGB, metadata-free, and used once. Seed avatars are 512px AVIF. Never add responsive photo variants.
+- Editing uses a temporary downscaled JPEG preview only. Never store, upload or re-encode that preview. Show the preview disclaimer in both crop editors. The final AVIF always comes from the original.
+- Encode final AVIFs in `scripts/workers/avif.js`. Terminate the worker after each result so its WASM heap is released. Keep a main-thread fallback only for environments where workers are blocked, such as some `file://` cases.
+- Use `@jsquash/avif` at quality 60, speed 6, 4:2:0, 8-bit, SharpYUV, chroma delta Q and SSIM tuning. Rewrite the `colr/nclx` box to sRGB primaries and transfer. Lazy-load the encoder.
+- The composer Save draft action finalizes AVIFs, deletes the originals and stores an immutable draft. Active drafts restore on refresh. Never re-encode a saved draft when posting it.
+- Posting a new post inserts the card at the top of the feed. Do not replace every feed image with `renderFeed`, because that causes a large decode and zoom stall.
+- The feed renders 16 posts at a time and appends the next page near the bottom. Do not render all feed posts at boot. Only the first slide of a carousel loads eagerly; every other slide stays lazy.
 - The New post layer is the real post, not a form. Use the same header, 16px text metrics, full-size media carousel at the selected ratio, tag row, and action row as the feed. The text field starts at one line and grows a line at a time. Do not add a separate preview or a second copy.
 - The composer media is a horizontal carousel. Photos have no overlay buttons. The footer Edit button, next to Discard, opens the Edit photo interface for the current photo. The add control is one extra slide after the photos. The whole slide is the button: a flat surface, a faint dot field that fades behind the mark, a large faded image mark, and the short label Add photos. Tint the whole surface and strengthen the mark on hover and press. Do not add a card, gradient, plus badge, or longer helper copy. It disappears at five photos.
 - The composer footer always shows the character count, a filled secondary Discard button, and the square Edit button next to it. Do not show a photo counter. Discard opens the same bottom sheet pattern as the comment options, with a Discard draft action, a confirm view, and Cancel. Do not open a separate confirm layer.
@@ -181,7 +188,7 @@ Koinara is a fast, text-first social demo by TacTalaPaca. The product name is Ko
 - The dot texture sits on the whole thread layer, so it shows behind the messages and behind the composer. Fade the bottom 28px of the message list with a mask so the last line does not end on a hard cut. Keep a 36px end spacer in the message track so the last message can scroll clear of the fade.
 - Message times sit inside each bubble after the text, at 58% opacity with tabular numerals. Do not add a swipe-to-reveal timestamp gesture, a separate time column, or a tap that toggles times.
 - Emoji-only messages have no bubble, background, border, or padding. Show the inline 3D emoji images alone and step their size down by grapheme count: one, two, three, four, then five or more. Put the time in a small chip directly under the glyphs on the message side, with no gap. Use the sent fill for an outgoing chip and the surface with a hairline for an incoming chip. Mixed text and emoji stay in the normal bubble.
-- Emoji rendering uses `Intl.Segmenter` and the emoji base pattern to replace graphemes with `img.noto-3d` pointing at `emojis/emoji_u<lowercase hex, no FE0F>.avif`. Use 1.2em width and height and vertical-align -.22em. Keep the original character in `alt`. On image error, revert to the raw character. Skip code, pre, contenteditable, script, style, fallback spans, avatar fallbacks, and the field mirror. Watch the DOM with one MutationObserver so new messages are covered.
+- Emoji rendering uses `Intl.Segmenter` and the emoji base pattern to replace graphemes with `img.noto-3d` pointing at `assets/emojis/emoji_u<lowercase hex, no FE0F>.avif`. Use 1.2em width and height and vertical-align -.22em. Keep the original character in `alt`. On image error, revert to the raw character. Skip code, pre, contenteditable, script, style, fallback spans, avatar fallbacks, and the field mirror. Watch the DOM with one MutationObserver so new messages are covered.
 - Writable fields cannot hold inline images, so each one gets a mirror layer behind it. The field keeps focus, caret, selection, and the keyboard with transparent text. The mirror paints the same value with the 3D images, copies the field font, padding, wrapping, and scroll, and sizes each image to the field's own emoji advance so the caret and line breaks match. Keep the mirror out of the observer and repaint on input, composition, resize, scroll, and programmatic value changes.
 - The latest arrow is 40px. It never takes focus from the composer, so it cannot dismiss the keyboard. Hiding it is instant and it stays hidden while its own track animation runs.
 - Photo zoom in a layer must not move the tab bar or search bar. Only the main feed owns that chrome.
@@ -210,7 +217,7 @@ Koinara is a fast, text-first social demo by TacTalaPaca. The product name is Ko
 - Changing a profile photo opens the square crop editor with the same stage, cube slider, and Use photo action. Do not add aspect ratio controls or a separate re-crop button. Keep the upload and crop pending until Save; Back discards them. Save the baked square AVIF and discard the uncropped upload.
 - Handles allow only lowercase English letters, `_`, `-`, and `.`, up to 24 characters. Sanitise while typing and show a leading `@` inside the field.
 - Settings contains Appearance, private collections (Saved, Liked, Comments), keyboard shortcuts, install, reset, and sign out.
-- Private collections keep their lock icons.
+- Private collections keep their lock icons. Drafts lives beside them in Settings, with a read-only Post or Delete view.
 - Settings does not contain photo ratio controls.
 - Keep the settings gear next to Edit in the profile header.
 
@@ -239,16 +246,21 @@ Koinara is a fast, text-first social demo by TacTalaPaca. The product name is Ko
 
 ## Data and persistence
 
-- Main state key: `koinara.v1`. Liked comment ids live in `state.likedReplies`.
-- UI state key: `koinara.ui.v1`.
-- Media database: IndexedDB `koinara-media`, store `media`.
+- Main state key: `vesparia.v1`. Liked comment ids live in `state.likedReplies`.
+- UI state key: `vesparia.ui.v1`.
+- Media database: IndexedDB `vesparia-media`, store `media`.
 - Persist the active tab, per-tab scroll, search text, profile tab, layer stack, drafts, and theme.
 - Keep uploaded avatar data URLs for fallback rendering.
+- The guest profile has no avatar. Show the neutral initials fallback, never a stock portrait.
+- Active drafts keep compressed originals only while editing. Saved drafts contain final AVIFs only and are immutable: Post or Delete. Do not re-encode a saved draft.
+- Editing previews may use a temporary downscaled JPEG. Never store or upload a preview; the final AVIF always comes from the original.
 - A GIF in a reply or message stores the exact KLIPY media URL, a preview URL, its dimensions, title, and slug. Do not store KLIPY media blobs.
-- Seed content lives in `scripts/seed.js` as normalized rows with stable IDs and foreign keys. Do not put demo content in rendering code.
+- Seed content lives in `demo/seed.js` as normalized rows with stable IDs and foreign keys. It is generated by `demo/tools/build-seed.mjs`, which uses `demo/tools/seed-manifest.json`. Do not put demo content in rendering code and do not edit the generated seed by hand.
+- Run `node demo/tools/validate-seed.mjs` after any seed or asset change. It enforces the counts, unique photos and avatars, dimensions, sRGB and opaque AVIF output, stripped ICC, XMP, Exif and gain-map data, file sizes, credits, version strings, service worker paths, follow graph, and chat content. The asset builder and validator need ImageMagick, `avifenc`, and `avifdec`.
+- Seed photos live in `demo/media/photos/s*.avif`, one file per photo, with credits in `demo/credits/photos.md`. Seed avatars live in `demo/media/avatars/`, with the Personified license and credits under `licenses/` and `demo/credits/`.
 - If a blob is missing, fall back to initials.
 - Never write state back after the user clears site data while the app is open.
-- Keep `state.version` at 1 unless a real migration is written.
+- Keep `state.version` at 3. The 1.16 migration resets the old demo seed once, keeps the theme and sign-in, and drops saved layers and drafts that referenced removed ids. Bump it only with another real migration.
 
 ## Code quality
 
@@ -262,7 +274,7 @@ Koinara is a fast, text-first social demo by TacTalaPaca. The product name is Ko
 - Do not leave debug globals, console logs, or test hooks in production code.
 - Validate with `node --check` for scripts and `node --input-type=module --check < scripts/app.js` for the app bundle.
 - Test with the service worker disabled in local development (`?nosw`).
-- Bump the service worker cache name with every version. Use `koinara-<version>`.
+- Bump the service worker cache name with every version. Use `vesparia-<version>`.
 
 ## Language and symbols
 
@@ -282,8 +294,8 @@ Koinara is a fast, text-first social demo by TacTalaPaca. The product name is Ko
 - Publishing is manual. Do not push, deploy, or publish unless the owner explicitly asks.
 - After the initial repository setup, the owner controls all publishing.
 - Keep the public repository free of private data, tokens, local test artifacts, and editor files.
-- The public repository is `TTP-social`. The product name remains Koinara for now.
-- Third-party assets must keep their license files beside them: `assets/fonts/OFL.txt`, `assets/icons/LICENSE`, `assets/avif/LICENSE`, and `emojis/OFL.txt`.
+- The public repository is `TTP-social`. The product name remains Vesparia for now.
+- Third-party assets must keep their license files beside them: `licenses/fonts-OFL.txt`, `licenses/icons-LICENSE.txt`, `licenses/avif-LICENSE.txt`, `licenses/emojis-OFL.txt`, and `licenses/avatars-LICENSE.md`.
 
 ## Versioning and commits
 
@@ -293,7 +305,7 @@ Koinara is a fast, text-first social demo by TacTalaPaca. The product name is Ko
 - `APP_VERSION` in `scripts/app.js` is the single source for the current version.
 - `CHANGELOG.md` gets an entry for every version.
 - Update `APP_VERSION` and the visible version strings with every bump. Do not add a separate version file.
-- Commit messages start with `Koinara <version>:` and then a short summary.
+- Commit messages start with `Vesparia <version>:` and then a short summary.
 - Keep each commit focused. Do not mix unrelated work.
 - Run the checks before committing.
 
@@ -302,13 +314,20 @@ Koinara is a fast, text-first social demo by TacTalaPaca. The product name is Ko
 - `index.html`: app shell, login, tabs, layers root, scroll indicator.
 - `app.css`: tokens, layout, components, motion, responsive rules.
 - `scripts/app.js`: state, rendering, gestures, history, compose, crop, GIF picker, keyboard.
-- `scripts/seed.js`: demo users, follows, posts, chats, replies.
+- `scripts/workers/avif.js`: AVIF encoding worker. It exits after each image to release the WASM heap.
+- `demo/seed.js`: demo users, follows, posts, chats, replies.
 - `scripts/icons.js`: bundled Lucide subset.
 - `sw.js`: offline cache. Stays at the root because a service worker outside the root loses scope on static hosting.
 - `manifest.json`: install metadata.
-- `assets/`: bundled font, icons, AVIF photos, and the local AVIF encoder.
-- `emojis/`: the Noto Emoji 3D AVIF set, one file per emoji sequence, with its OFL license in `emojis/OFL.txt`.
-- `assets/avif/`: the bundled AVIF encoder and its license.
-- `assets/icons/`: the normal, maskable, monochrome, and round icon sources, PNG exports, brand mark, and Lucide license.
+- `assets/`: bundled runtime font, icons, emoji art, and iOS launch images. Demo seed media lives in `demo/`.
+- `assets/emojis/`: the Noto Emoji 3D AVIF set, one file per emoji sequence. The OFL license is in `licenses/emojis-OFL.txt`.
+- `demo/media/photos/`: 120 unique seed photos, one AVIF each at the ratio maxima.
+- `demo/media/avatars/`: 33 Personified avatars, one 512px AVIF each.
+- `scripts/vendor/avif/`: the bundled `@jsquash/avif` encoder. Its license is in `licenses/avif-LICENSE.txt`.
+- `demo/tools/`: the seed generator, asset builder, manifest, and validator. These are development tools, not runtime dependencies.
+- `licenses/`: third-party licenses.
+- `demo/credits/`: seed photo and avatar attribution.
+- `assets/icons/`: the Vesparia logo, PNG app icon exports, favicon PNGs, and Apple touch icon. The license is in `licenses/icons-LICENSE.txt`.
+- `assets/launch/`: opaque iOS startup images for the common iPhone sizes.
 - `CHANGELOG.md`: version history.
 - `RELEASE.md`: release checklist.
