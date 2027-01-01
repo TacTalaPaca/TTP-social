@@ -4,9 +4,9 @@ A text-first social demo by TacTalaPaca.
 
 Vesparia is a fast single-page app with four tabs: Feed, Explore, Chat, and Profile. It runs entirely in the browser, stores demo data on the device, and works offline after the first load. GIF search calls KLIPY directly from the browser.
 
-- Live demo: https://tactalapaca.github.io/TTP-social/
-- Repository: https://github.com/TacTalaPaca/TTP-social
-- Version: 1.16
+- Live demo: https://tactalapaca.github.io/ttp-vesparia/
+- Repository: https://github.com/TacTalaPaca/ttp-vesparia
+- Version: 1.17
 - License: PolyForm Noncommercial 1.0.0
 
 ## Features
@@ -44,7 +44,7 @@ Vesparia is a fast single-page app with four tabs: Feed, Explore, Chat, and Prof
 - `demo/`: demo-only seed data, seed media, credits, and development tools.
 - `scripts/`: application scripts, the AVIF worker, and the bundled encoder.
 - `licenses/`: third-party licenses.
-- Root files: app shell, styles, manifest, service worker, changelog, and release docs.
+- Root files: app shell, styles, manifest, service worker, changelog, README, and license.
 
 ## Run locally
 
@@ -85,7 +85,7 @@ Reset the demo from Settings to return to the seed data. Upgrading from an older
 
 ## Publishing
 
-The public repository is updated manually by the owner. Do not push or deploy changes unless the owner asks.
+The public repository is updated manually by the owner. See [AGENTS.md](AGENTS.md) for release checks and rules.
 
 ## License
 

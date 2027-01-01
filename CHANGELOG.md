@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17
+
+- Consolidated project rules into `AGENTS.md` and removed `RELEASE.md`.
+- Updated the repository links to `ttp-vesparia`.
+- Bumped the service worker cache to `vesparia-1.17`.
+
 ## 1.16
 
 - Switched the final image maxima to 1600x1200 for 4:3, 1200x1600 for 3:4, 1920x1080 for 16:9, and 1440x1440 for 1:1. Smaller sources and tighter crops now stay smaller instead of upscaling.
@@ -91,7 +97,7 @@
 
 - Moved the app scripts into `scripts/`.
 - Kept `sw.js` at the root so the service worker keeps the full app scope on static hosting.
-- Added `RELEASE.md` with the release checklist.
+- Added the release checklist to project documentation.
 - Bumped the service worker cache to `vesparia-1.13`.
 
 ## 1.12

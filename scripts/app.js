@@ -3,7 +3,7 @@
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const KEY = 'vesparia.v1';
-const APP_VERSION = '1.16';
+const APP_VERSION = '1.17';
 // KLIPY app key. This is a client-side app, so the key is visible to anyone
 // who opens the app. Restrict or rotate it in the KLIPY Partner Panel.
 const KLIPY_KEY = 'bmFLVuXPyEnfmrrhB06VgV933OO4hbNnCT9nYgfvW2cZJ2qZ9W2Rr9Bor7MvGJrS';
