@@ -1,5 +1,5 @@
 // Vesparia service worker. Cache the whole demo for offline use.
-const CACHE = 'vesparia-1.17';
+const CACHE = 'vesparia-1.18';
 
 const CORE = [
   './',

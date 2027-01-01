@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.18
+
+- Removed the unused upstream MIT code reference from `licenses/avatars-LICENSE.md`.
+- Bumped the service worker cache to `vesparia-1.18`.
+
 ## 1.17
 
 - Consolidated project rules into `AGENTS.md` and removed `RELEASE.md`.

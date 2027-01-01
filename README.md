@@ -6,7 +6,7 @@ Vesparia is a fast single-page app with four tabs: Feed, Explore, Chat, and Prof
 
 - Live demo: https://tactalapaca.github.io/ttp-vesparia/
 - Repository: https://github.com/TacTalaPaca/ttp-vesparia
-- Version: 1.17
+- Version: 1.18
 - License: PolyForm Noncommercial 1.0.0
 
 ## Features

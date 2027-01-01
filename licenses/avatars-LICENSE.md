@@ -1,9 +1,8 @@
 # Free Asset License
 
-This repository and npm package use two licenses:
+This repository and npm package use the Free Asset License for images and data:
 
 - **Images and data** (`img/`, `index.json`): the Free Asset License below. Online version: https://allsvgicons.com/free-assets-license/
-- **Code** (`index.js`, `index.d.ts`): MIT, see [LICENSE-MIT](LICENSE-MIT).
 
 Installing this package from npm, or cloning this repository, is a normal download under these terms. It does not give you the right to republish the images as your own library or pack (section 2).
 
